@@ -1524,6 +1524,46 @@ index b5a48e7bf7..d78076dd2d 100644
      bindings::V8SetReturnValue(info, namedPropertyValue);
      UseCounter::Count(
          html_document,
+diff --git a/third_party/blink/renderer/bindings/core/v8/rejected_promises.cc b/third_party/blink/renderer/bindings/core/v8/rejected_promises.cc
+index a7e130d94e..d1b989434b 100644
+--- a/third_party/blink/renderer/bindings/core/v8/rejected_promises.cc
++++ b/third_party/blink/renderer/bindings/core/v8/rejected_promises.cc
+@@ -8,6 +8,7 @@
+ #include <utility>
+ 
+ #include "base/memory/ptr_util.h"
++#include "brave/third_party/blink/renderer/core/c1/recorder.h"
+ #include "third_party/blink/public/platform/platform.h"
+ #include "third_party/blink/renderer/bindings/core/v8/script_value.h"
+ #include "third_party/blink/renderer/bindings/core/v8/v8_binding_for_core.h"
+@@ -94,6 +95,10 @@ class RejectedPromises::Message final {
+       }
+     }
+ 
++    c1_record_ = C1RecordRejection(script_state_, error_message_, reason,
++                                   location_, c1_cause_,
++                                   /*prevented=*/!should_log_to_console_);
++
+     location_ = nullptr;
+   }
+ 
+@@ -127,6 +132,7 @@ class RejectedPromises::Message final {
+           script_state_, event_type_names::kRejectionhandled, init);
+       target->DispatchEvent(*event);
+     }
++    C1RecordHandled(script_state_, c1_record_);
+ 
+     if (should_log_to_console_ && promise_rejection_id_) {
+       ThreadDebugger* debugger =
+@@ -182,6 +188,8 @@ class RejectedPromises::Message final {
+   bool collected_;
+   bool should_log_to_console_;
+   SanitizeScriptErrors sanitize_script_errors_;
++  const uint64_t c1_cause_ = C1CauseNow();
++  uint64_t c1_record_ = 0;
+ };
+ 
+ RejectedPromises::RejectedPromises() = default;
 diff --git a/third_party/blink/renderer/bindings/core/v8/script_promise_resolver.cc b/third_party/blink/renderer/bindings/core/v8/script_promise_resolver.cc
 index c0890e2417..0bb8478a05 100644
 --- a/third_party/blink/renderer/bindings/core/v8/script_promise_resolver.cc
@@ -2153,6 +2193,38 @@ index ef74da857d..70f9c79d4f 100644
    StyleChangeType existing_change_type = GetStyleChangeType();
    if (change_type > existing_change_type) {
      SetStyleChange(change_type);
+diff --git a/third_party/blink/renderer/core/execution_context/execution_context.cc b/third_party/blink/renderer/core/execution_context/execution_context.cc
+index 0f95cf17f4..52b2b4cffe 100644
+--- a/third_party/blink/renderer/core/execution_context/execution_context.cc
++++ b/third_party/blink/renderer/core/execution_context/execution_context.cc
+@@ -28,6 +28,7 @@
+ #include "third_party/blink/renderer/core/execution_context/execution_context.h"
+ 
+ #include "base/auto_reset.h"
++#include "brave/third_party/blink/renderer/core/c1/recorder.h"
+ #include "base/metrics/histogram_functions.h"
+ #include "base/tracing/protos/chrome_track_event.pbzero.h"
+ #include "build/build_config.h"
+@@ -291,7 +292,10 @@ void ExecutionContext::DispatchErrorEvent(
+   }
+ 
+   // First report the original exception and only then all the nested ones.
+-  if (!DispatchErrorEventInternal(error_event, sanitize_script_errors)) {
++  const bool is_prevented =
++      DispatchErrorEventInternal(error_event, sanitize_script_errors);
++  C1RecordError(this, *error_event, is_prevented);
++  if (!is_prevented) {
+     base::AutoReset auto_reset(&is_draining_pending_exceptions_, true);
+     ExceptionThrown(error_event, sanitize_script_errors);
+   }
+@@ -299,6 +303,7 @@ void ExecutionContext::DispatchErrorEvent(
+   base::AutoReset auto_reset(&is_draining_pending_exceptions_, true);
+   auto pending_exceptions = std::move(pending_exceptions_);
+   for (const auto& [pending_event, pending_sanitize] : pending_exceptions) {
++    C1RecordError(this, *pending_event, /*prevented=*/false);
+     ExceptionThrown(pending_event, pending_sanitize);
+   }
+   // Assure handling pending exceptions doesn't add more pending exceptions.
 diff --git a/third_party/blink/renderer/core/fetch/body_stream_buffer.cc b/third_party/blink/renderer/core/fetch/body_stream_buffer.cc
 index 6d1bb37206..6fe80187bd 100644
 --- a/third_party/blink/renderer/core/fetch/body_stream_buffer.cc

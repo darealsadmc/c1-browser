@@ -305,6 +305,81 @@ index 34005cb7..00569e58 100644
    v8::Local<v8::Value> result = Utils::ToLocal(formatted_stack);
    CHECK(result->IsValue());
    info.GetReturnValue().Set(result);
+diff --git a/src/builtins/builtins-console.cc b/src/builtins/builtins-console.cc
+index 86d33d7e..376a573d 100644
+--- a/src/builtins/builtins-console.cc
++++ b/src/builtins/builtins-console.cc
+@@ -12,6 +12,7 @@
+ #include "src/logging/counters.h"
+ #include "src/logging/log.h"
+ #include "src/objects/objects-inl.h"
++#include "src/api/c1-console-calls.h"
+ 
+ namespace v8 {
+ namespace internal {
+@@ -151,10 +152,12 @@ enum {
+ 
+ void ConsoleCall(
+     Isolate* isolate, const internal::BuiltinArguments& args,
++    const char* method,
+     void (debug::ConsoleDelegate::*func)(const v8::debug::ConsoleCallArguments&,
+                                          const v8::debug::ConsoleContext&)) {
+   if (isolate->is_execution_terminating()) return;
+   CHECK(!isolate->has_exception());
++  C1ConsoleCall(isolate, args, method);
+   if (!isolate->console_delegate()) return;
+   HandleScope scope(isolate);
+   int context_id = 0;
+@@ -193,7 +196,7 @@ void LogTimerEvent(Isolate* isolate, BuiltinArguments args,
+ 
+ #define CONSOLE_BUILTIN_IMPLEMENTATION(call, name)             \
+   BUILTIN(Console##call) {                                     \
+-    ConsoleCall(isolate, args, &debug::ConsoleDelegate::call); \
++    ConsoleCall(isolate, args, #name, &debug::ConsoleDelegate::call); \
+     RETURN_FAILURE_IF_EXCEPTION(isolate);                      \
+     return ReadOnlyRoots(isolate).undefined_value();           \
+   }
+@@ -205,7 +208,7 @@ CONSOLE_METHOD_LIST(CONSOLE_BUILTIN_IMPLEMENTATION)
+     if (!Formatter(isolate, args, index)) {                    \
+       return ReadOnlyRoots(isolate).exception();               \
+     }                                                          \
+-    ConsoleCall(isolate, args, &debug::ConsoleDelegate::call); \
++    ConsoleCall(isolate, args, #name, &debug::ConsoleDelegate::call); \
+     RETURN_FAILURE_IF_EXCEPTION(isolate);                      \
+     return ReadOnlyRoots(isolate).undefined_value();           \
+   }
+@@ -215,27 +218,27 @@ CONSOLE_BUILTIN_IMPLEMENTATION(Assert, assert, 2)
+ 
+ BUILTIN(ConsoleTime) {
+   LogTimerEvent(isolate, args, v8::LogEventStatus::kStart);
+-  ConsoleCall(isolate, args, &debug::ConsoleDelegate::Time);
++  ConsoleCall(isolate, args, "time", &debug::ConsoleDelegate::Time);
+   RETURN_FAILURE_IF_EXCEPTION(isolate);
+   return ReadOnlyRoots(isolate).undefined_value();
+ }
+ 
+ BUILTIN(ConsoleTimeEnd) {
+   LogTimerEvent(isolate, args, v8::LogEventStatus::kEnd);
+-  ConsoleCall(isolate, args, &debug::ConsoleDelegate::TimeEnd);
++  ConsoleCall(isolate, args, "timeEnd", &debug::ConsoleDelegate::TimeEnd);
+   RETURN_FAILURE_IF_EXCEPTION(isolate);
+   return ReadOnlyRoots(isolate).undefined_value();
+ }
+ 
+ BUILTIN(ConsoleTimeLog) {
+   LogTimerEvent(isolate, args, v8::LogEventStatus::kLog);
+-  ConsoleCall(isolate, args, &debug::ConsoleDelegate::TimeLog);
++  ConsoleCall(isolate, args, "timeLog", &debug::ConsoleDelegate::TimeLog);
+   RETURN_FAILURE_IF_EXCEPTION(isolate);
+   return ReadOnlyRoots(isolate).undefined_value();
+ }
+ 
+ BUILTIN(ConsoleTimeStamp) {
+-  ConsoleCall(isolate, args, &debug::ConsoleDelegate::TimeStamp);
++  ConsoleCall(isolate, args, "timeStamp", &debug::ConsoleDelegate::TimeStamp);
+   RETURN_FAILURE_IF_EXCEPTION(isolate);
+   return ReadOnlyRoots(isolate).undefined_value();
+ }
 diff --git a/src/builtins/builtins-date-gen.cc b/src/builtins/builtins-date-gen.cc
 index 2c15fa47..49c08aa2 100644
 --- a/src/builtins/builtins-date-gen.cc
