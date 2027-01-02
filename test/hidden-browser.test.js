@@ -34,13 +34,16 @@ fetch('/said', { method: 'POST', body: '${PLANTED.sent}' });</script>`;
 const page = (more) => `<!doctype html><title>ready shop</title><link rel=icon href="data:,"><p id=out>ready</p>
 <input aria-label=Name value=field><button onclick="alert('hello')">Show</button>
 <script>var kept = { bytes: [1, 2] }; navigator.userAgent; screen.width; fetch('/shop', { method: 'POST', body: 'x' }); ${more}</script>`;
-// The shown page does not spell the address, because what it says itself is its own.
-const FRAMED = `const f = document.createElement('iframe');
-f.src = location.origin.replace('shop.', ['va', 'ult.'].join('')) + '/'; document.body.append(f);`;
+// The shown page does not know the address, because what it says itself is its own: its server sends the frame on.
+const FRAMED = `const f = document.createElement('iframe'); f.src = '/gate'; document.body.append(f);`;
 
 async function serve(t) {
   const server = http.createServer((q, r) => {
     const isVault = q.headers.host.startsWith('vault.');
+    if (q.url === '/gate') {
+      r.writeHead(302, { location: `http://${HIDDEN}:${q.socket.localPort}/` }).end();
+      return;
+    }
     r.setHeader('content-type', q.method === 'POST' ? 'text/plain' : 'text/html');
     if (q.method === 'POST') r.end(isVault ? PLANTED.answer : 'fine');
     else r.end(isVault ? VAULT : page(q.url === '/framed' ? FRAMED : ''));

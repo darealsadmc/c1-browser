@@ -108,6 +108,8 @@ test('the C1 page says that a page crashed, until it is loaded again', { skip, t
     () => c1("document.getElementById('view').innerText"),
     (s) => /maxTouchPoints/.test(s),
   );
+  // The last thing before it. Opening the page read something too: the recording has every call, also those of a test.
+  await site('navigator.maxTouchPoints');
   await site.send('Page.crash').catch(() => {});
   const banner = await until(
     'the banner',
