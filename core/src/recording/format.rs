@@ -31,7 +31,7 @@ numbered! {
     SocketData = 47, PeerData = 48, WasmCall = 49, Pause = 50,
     Answers = 60, AnswerText = 61, Tape = 62, Divergence = 63, Turns = 64, ProcessGone = 65, AgentDid = 66,
     PageClosed = 67, Looked = 68, Counts = 69, Calls = 70, Traced = 71, Program = 72, ContextNames = 73, WasmSteps = 74,
-    Scripts = 75, ScriptMatch = 76, Build = 77, Sockets = 78,
+    Scripts = 75, ScriptMatch = 76, Build = 77, Sockets = 78, Console = 79,
 }
 numbered! {
     /// Which field of a record a value is

@@ -15,8 +15,8 @@ use c1_core::recording::session::Session;
 const LIST: &str =
     "\"live\" for the open browser, the number of a saved session, or a file; recordings lists what there is";
 const RECORDING: &str = "Instead of a saved session: live for the C1 browser that is open now, or any other recording";
-const KIND: &str = "agent (what an agent did), run, take, send (to a server), store, message (between windows, frames and workers), wasm (calls between JavaScript and WASM), or pause (the page was asked to stop there; only in recordings that are not saved)";
-const KINDS: [&str; 9] = ["run", "take", "send", "store", "message", "wasm", "pause", "crash", "agent"];
+const KIND: &str = "agent (what an agent did), run, take, send (to a server), store, message (between windows, frames and workers), wasm (calls between JavaScript and WASM), console (what the page wrote there, and errors nobody caught), or pause (the page was asked to stop there; only in recordings that are not saved)";
+const KINDS: [&str; 10] = ["run", "take", "send", "store", "message", "wasm", "console", "pause", "crash", "agent"];
 const MOST: f64 = 9_007_199_254_740_991.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
