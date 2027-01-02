@@ -172,7 +172,7 @@ export function noteVerbs(store, { str, int, flag, open, held, byModel, alone, r
     },
     test: {
       about:
-        'Test a claim: replay a recorded page offline with one answer of the browser changed, next to a replay with nothing changed. Say first what you expect. Example: api Navigator.hardwareConcurrency, value 3, expect changes, where payload. The answer is pass, fail or undecided. With note, the result is kept with that entry of the notebook.',
+        'Test a claim: replay a recorded page offline with one answer of the browser changed, next to a replay with nothing changed. Say first what you expect. Example: api Navigator.hardwareConcurrency, value 3, expect changes, where payload. The answer is pass, fail or undecided. With note, the result is kept with that entry.',
       args: ['id', 'api', 'value', 'expect', 'where'],
       need: ['id', 'api', 'value', 'expect'],
       props: {

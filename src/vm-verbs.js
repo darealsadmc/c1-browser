@@ -416,14 +416,14 @@ export function vmVerbs(store, { str, int, hidden, alone, traces: open = vmOpene
   return {
     vm: {
       about:
-        "A VM in a page's script, with every step it ran. show picks the part. summary: dispatcher, runs, how much is explained. opcodes: what each handler does, as formulas that predict every recorded step; 9'1 is opcode 9 after its handler was replaced. listing: the program by instruction. code: the program as JavaScript; unexplained(opcode, address) has no formula. Its state: checked is right for at least 8 other inputs too, fits only for the recorded one, differs names an input where it is wrong. tests: the formulas on a second trace with other input (against); untested means that no step had new values. values: what each value the VM keeps is. state: what it held at a step, what the step did and what changed; @5 is the step that wrote a value. value: one slot and all it was. origin: how it was made, back to readings, inputs and constants. uses: what it went into. sent: what reached the browser, with the steps that made it. A name after // was given with the tool name; ? means nobody else has checked it.",
+        "A VM in a page's script, with every step it ran. show picks the part. summary: dispatcher, runs, how much is explained. opcodes: what each handler does, as formulas that predict every recorded step; 9'1 is opcode 9 after its handler was replaced. listing: the program by instruction. code: the program as JavaScript; unexplained(opcode, address) has no formula. Its state: checked is right for at least 8 other inputs too, fits only for the recorded one, differs names an input where it is wrong. tests: the formulas on a second trace with other input (against); untested means that no step had new values. values: what each value the VM keeps is. state: what it held at a step, what the step did and what changed; @5 is the step that wrote a value. value: one slot and all it was. origin: how it was made, back to readings, inputs and constants. uses: what it went into. sent: what reached the browser, with the steps that made it. A name after // came from the tool name; ? means unchecked.",
       args: ['recording', 'show'],
       need: ['recording'],
       props: {
         recording: str(
           'live, the number of a saved session or a file, with script. Or a trace that holds every step already',
         ),
-        script: int('Runs again offline with every step written down, which takes a while at first'),
+        script: int('Runs again offline with every step recorded, slow at first'),
         show: { type: 'string', enum: PARTS, description: 'Default summary' },
         against: str(
           'For state: last (the step before, the default), here (the last time at the same address) or the number of a step. Otherwise a second trace or script of the same VM with other input: for tests, verdicts in opcodes, and constants told from inputs in code',

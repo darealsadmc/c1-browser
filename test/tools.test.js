@@ -134,3 +134,19 @@ test('overview and slice count the same requests as failed', async (t) => {
   const { rows } = await call('slice', { recording, view: 'hosts' });
   assert.equal(rows[0].failed, 2);
 });
+
+test('a tool that runs a recording again says that a browser starts', (t) => {
+  const { verbs } = desk(t);
+  const { tools } = toolList(verbs, { all: true });
+  const isSaid = ({ description }) => description.endsWith('Can start a hidden browser.');
+  const replays = /\breplays?\b.*\boffline|\boffline replay|runs? .*again offline/i;
+  const silent = tools.filter(
+    (tool) => replays.test(tool.description + JSON.stringify(tool.inputSchema)) && !isSaid(tool),
+  );
+  assert.deepEqual(silent.map((tool) => tool.name), []); // prettier-ignore
+  for (const name of ['vm', 'payload', 'extract', 'deobfuscate']) {
+    const tool = tools.find((one) => one.name === name);
+    assert.ok(isSaid(tool) && tool.annotations.readOnlyHint, name);
+  }
+  assert.ok(!isSaid(tools.find((one) => one.name === 'events')));
+});

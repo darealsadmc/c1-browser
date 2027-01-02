@@ -39,6 +39,12 @@ const WRITES = new Set([
   ],
 ]);
 const OUTSIDE = new Set(['blame', 'capture', 'watch']);
+// These run a recording again when its steps are not known yet. Some of them only read, and nobody expects it of those.
+const REPLAYS = new Set([
+  ...['vm', 'payload', 'extract', 'deobfuscate', 'name', 'check_name', 'check_readable', 'try_script', 'bundle'],
+  ...['check_program', 'replay', 'taint', 'test', 'trace', 'what_if', 'go_to_call', 'rebuild', 'probe_map'],
+]);
+const aboutOf = (name, { about }) => (REPLAYS.has(name) ? `${about} Can start a hidden browser.` : about);
 
 export const isReadOnly = (name, verb) => !WRITES.has(name) && !verb.acts;
 const spoken = (name) => name[0].toUpperCase() + name.slice(1).replaceAll('_', ' ');
@@ -64,7 +70,7 @@ function toolOf(name, verb, panel) {
   return {
     name,
     title: spoken(name),
-    description: verb.about,
+    description: aboutOf(name, verb),
     inputSchema: schemaOf(verb),
     annotations: hints(isReadOnly(name, verb), !!verb.acts, verb.acts !== undefined || OUTSIDE.has(name)),
     ...(verb.panel && { _meta: { ui: { resourceUri: panel } } }),
@@ -121,10 +127,10 @@ export function namesByRight(verbs) {
 /** What `more` and `change` answer when no arguments came with it: undefined when the tool is to be called. */
 export function explained(tools, { tool, input } = {}) {
   if (tool === undefined) {
-    return { tools: Object.entries(tools).map(([name, verb]) => ({ tool: name, note: verb.about })) };
+    return { tools: Object.entries(tools).map(([name, verb]) => ({ tool: name, note: aboutOf(name, verb) })) };
   }
   if (!Object.hasOwn(tools, tool)) throw new Error(`No tool ${tool} here; there are ${Object.keys(tools).join(', ')}`);
   const needs = neededBy(tools[tool]);
   if (input !== undefined || (!needs.length && !Object.keys(tools[tool].props).length)) return undefined;
-  return { tool, note: tools[tool].about, schema: schemaOf(tools[tool]) };
+  return { tool, note: aboutOf(tool, tools[tool]), schema: schemaOf(tools[tool]) };
 }
