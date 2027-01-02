@@ -42,7 +42,10 @@ test(
     const { c1, all } = await open(t);
     const line = (text) => all.find(([, code]) => code.trim().startsWith(text));
     assert.equal(line('return screen.width')[0], at('return screen'));
-    assert.match(line('return screen.width')[2][0], /^Screen\.width \d+ ×≥2$/);
+    // The value, and after it the object that was read on the way
+    const [value, way] = line('return screen.width')[2];
+    assert.match(value, /^Screen\.width \d+ ×≥2$/);
+    assert.match(way, /^Window\.screen object Screen/);
     assert.equal(line('const all')[0], at('const all'));
     assert.ok(line('function wide')[2].some((n) => n === '← 2 call sites'));
     assert.deepEqual(line('gather();')[2], ['→ gather']);

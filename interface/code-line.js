@@ -106,6 +106,7 @@ function notesOf({ sites, calls, functions }, { resultOf }) {
           return {
             data: { 'data-id': e.id },
             kind: e.kind,
+            isWay: e.op === 'get' && result.startsWith('object '),
             text: `${e.target}${result ? ` ${cut(result)}` : ''}${times(e.calls)}`,
             title: `${e.op} ${e.target}\n${result.slice(0, 1000)}\n${count(e.n)} events, at least ${count(e.calls)} calls`,
           };
@@ -120,6 +121,8 @@ function notesOf({ sites, calls, functions }, { resultOf }) {
       })),
     ),
   ];
+  // An object that was read on the way to a value says the least, so it comes last.
+  notes.sort((a, b) => !!a.isWay - !!b.isWay);
   const shown = notes
     .slice(0, NOTES)
     .map((n) =>
