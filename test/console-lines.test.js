@@ -62,6 +62,14 @@ test('groups, counters and timers belong to one global', () => {
   assert.deepEqual(call('timeEnd', ['t'], { time: 1510 }), [0, 't: was never started']);
 });
 
+test('an error shows its calls, also those that V8 only has as a text', () => {
+  const calls = { k: 'error', c: 'TypeError', t: 'loud', s: [[1, 2, 16, 'async bad']] };
+  assert.equal(textOf([calls]), 'TypeError: loud\n    at async bad (script 1:2:16)');
+  const text = { k: 'error', c: 'Error', t: 'loud', st: 'Error: loud\n    at bad (https://shop.example/a.js:2:16)' };
+  assert.equal(textOf([text]), text.st);
+  assert.equal(textOf([{ k: 'error', c: 'Error', t: 'bare' }]), 'Error: bare');
+});
+
 // A page with a line that comes again, one that is too much, an error and a rejection that is handled later.
 function talking() {
   const site = new Site();

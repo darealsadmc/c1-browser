@@ -51,6 +51,16 @@ V8_EXPORT HeldCount FirstEntries(Isolate* isolate, Local<Object> collection, std
 // One property of the object itself, also one that is not enumerable. Empty when it is not there or not plain data.
 V8_EXPORT Local<Value> PlainProperty(Isolate* isolate, Local<Object> object, const char* name);
 
+// One of the calls that an error was made in. An async one is waiting for the one before it.
+struct ErrorCall {
+  int script, line, column;  // Lines and columns begin at 1.
+  bool is_async;
+  Local<String> name;
+};
+// The first calls that an error keeps, as `stack` has them. V8 has more about them only while somebody debugs. Once the page has asked for `stack`,
+// V8 keeps that text instead: then `text` is filled in and no call is given.
+V8_EXPORT size_t ErrorCalls(Isolate* isolate, Local<Object> error, std::span<ErrorCall> out, Local<String>* text);
+
 // The first characters of a string, without joining the parts that it may still consist of. They can be fewer than `most` when there are very
 // many parts.
 V8_EXPORT std::u16string Beginning(Isolate* isolate, Local<String> string, size_t most);

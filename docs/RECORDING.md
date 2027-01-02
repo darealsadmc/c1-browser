@@ -359,7 +359,8 @@ A `Console` record is what a page, frame or worker wrote to its console, or an e
   - It logs an object with a getter, `toString`, `valueOf`, `Symbol.toPrimitive` or a proxy, and waits for its code to run. Values are read
     from memory without calling anything (`console_preview.cc`), and V8 is told to refuse script meanwhile. What only script could tell is
     named and not read. What the standard itself converts for `%s` and `%d` runs once, as without C1.
-  - `Error.prepareStackTrace` or a getter `stack`. `stack` is never read: V8 gives the frames it kept.
+  - `Error.prepareStackTrace` or a getter `stack`. `stack` is never read: V8 gives the
+    calls it kept, which it does in every browser and without developer tools.
   - The clock: a large object with `console.table` against `console.log`, or a hundred thousand lines. One call reads at most 200 values
     and 8,192 characters, whichever function it is, and a thread spends at most 10 ms at once and then 1 % of its time, and 1 MB and then
     1 MB a second (`engine/console_calls.h`). Nothing waits. Lines above that are counted, by function and realm.
@@ -376,7 +377,7 @@ stand for themselves. The rest is an object with the form in `k`:
 
 | `k` | Further fields |
 |---|---|
-| `object`, `array`, `function`, `error`, `boxed` | `c` class, `p` own properties as `[name, value]`, `m` how many more there are, `n` length of an array, `closed` nothing of it could be read. A function has its name in `t` and `at` `[script, offset]`; an error its message in `t`, `name`, `cause` and its frames in `s` as `[script, line, column, function]`; a boxed value `v` |
+| `object`, `array`, `function`, `error`, `boxed` | `c` class, `p` own properties as `[name, value]`, `m` how many more there are, `n` length of an array, `closed` nothing of it could be read. A function has its name in `t` and `at` `[script, offset]`; an error its message in `t`, `name`, `cause` and its calls in `s` as `[script, line, column, function]`, or as text in `st` once the page has read `stack`; a boxed value `v` |
 | `map`, `set` | `n` size, `e` entries |
 | `date`, `bytes`, `regexp`, `symbol`, `bigint`, `number`, `text` | `n` the time, or a length, and `t` the text. `number` is `-0`, `NaN` or an infinity, `text` the beginning of a longer string |
 | `promise` | `t` its state, `v` its value |

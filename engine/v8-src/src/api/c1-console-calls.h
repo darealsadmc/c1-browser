@@ -12,6 +12,9 @@
 #include "src/api/api-inl.h"
 #include "src/builtins/builtins-utils-inl.h"
 #include "src/common/assert-scope.h"
+#include "src/execution/messages.h"
+#include "src/objects/call-site-info-inl.h"
+#include "src/objects/debug-objects-inl.h"
 #include "src/objects/descriptor-array-inl.h"
 #include "src/objects/dictionary-inl.h"
 #include "src/objects/js-collection-inl.h"
@@ -218,6 +221,33 @@ Local<Value> PlainProperty(Isolate* isolate, Local<Object> object, const char* n
   i::LookupIterator it(i_isolate, receiver, i_isolate->factory()->InternalizeUtf8String(name), i::LookupIterator::OWN_SKIP_INTERCEPTOR);
   Local<Value> value;
   return i::C1ReadPlain(it, &value) ? value : Local<Value>();
+}
+
+size_t ErrorCalls(Isolate* isolate, Local<Object> error, std::span<ErrorCall> out, Local<String>* text) {
+  i::Isolate* i_isolate = reinterpret_cast<i::Isolate*>(isolate);
+  i::DisallowJavascriptExecution no_script(i_isolate);
+  i::Handle<i::Object> kept = i::ErrorUtils::GetErrorStackProperty(i_isolate, Utils::OpenDirectHandle(*error)).error_stack;
+  if (i::IsErrorStackData(*kept)) {
+    const i::Tagged<i::ErrorStackData> both = i::Cast<i::ErrorStackData>(*kept);
+    kept = both->HasFormattedStack() ? i::handle(i::Cast<i::Object>(both->formatted_stack()), i_isolate)
+                                     : i::handle(i::Cast<i::Object>(both->raw_data_for_call_site_infos()), i_isolate);
+  }
+  if (i::IsString(*kept)) *text = Utils::ToLocal(i::Cast<i::String>(kept));
+  if (!i::IsFixedArray(*kept)) return 0;
+  // A page can have V8 keep as many calls as it likes, and reading them all would take time.
+  i::Handle<i::FixedArray> raw = i::Cast<i::FixedArray>(kept);
+  const uint32_t most = static_cast<uint32_t>(out.size()) * i::CallSiteInfo::Fields::kCount;
+  if (raw->ulength().value() > most) raw = i_isolate->factory()->CopyFixedArrayUpTo(raw, most);
+  raw = i::CallSiteInfo::ExpandDeferredFrames(i_isolate, raw);
+  size_t given = 0;
+  const int count = static_cast<int>(raw->ulength().value() / i::CallSiteInfo::Fields::kCount);
+  for (int n = 0; n < count && given < out.size(); n++) {
+    i::DirectHandle<i::CallSiteInfo> call = i::CallSiteInfo::ConstructFromRawData(i_isolate, raw, n);
+    if (!call->IsSubjectToDebugging()) continue;  // V8's own
+    out[given++] = {call->GetScriptId(), i::CallSiteInfo::GetLineNumber(call), i::CallSiteInfo::GetColumnNumber(call), call->IsAsync(),
+                    Utils::ToLocal(i::CallSiteInfo::GetFunctionDebugName(call))};
+  }
+  return given;
 }
 
 std::u16string Beginning(Isolate* isolate, Local<String> string, size_t most) {

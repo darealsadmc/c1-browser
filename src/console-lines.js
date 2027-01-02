@@ -140,11 +140,13 @@ const writerOf = (places) => (frame) => {
   const { url, line, column, fn } = whoAt(frame, places);
   return frameLine([0, line, column, fn]).replace('script 0', () => url || `script ${frame[0]}`);
 };
+// The calls that an error was made in. Once the page has read `stack`, V8 keeps only that text.
+const callsOf = (v, placed) => v.s?.map(placed) ?? (v.st ?? '').split('\n').filter((line) => /^ +at /.test(line));
 // At the top of a line a string has no quotes, and an error shows where it came from.
 function whole(v, placed) {
   if (typeof v === 'string') return v;
   if (v?.k === 'text') return v.t + `… (${v.n} characters)`;
-  if (v?.k === 'error' && v.s) return [errorLine(v), ...v.s.map(placed)].join('\n');
+  if (v?.k === 'error') return [errorLine(v), ...callsOf(v, placed)].join('\n');
   return brief(v);
 }
 const asNumber = (v) => (typeof v === 'number' ? String(v) : v?.k === 'number' ? v.t : 'NaN');
@@ -263,7 +265,7 @@ export const saidOfGap = (method, n) =>
 function thrown(f, [value], placed) {
   const said = typeof f.reason === 'string' && f.reason ? f.reason : `Uncaught ${whole(value, placed)}`;
   const message = f.name === 'rejected' ? said.replace(/^Uncaught (?!\(in promise\))/, 'Uncaught (in promise) ') : said;
-  const frames = value?.k === 'error' && value.s && !message.includes('\n') ? value.s.map(placed) : [];
+  const frames = value?.k === 'error' && !message.includes('\n') ? callsOf(value, placed) : [];
   return [message, ...frames].join('\n');
 }
 

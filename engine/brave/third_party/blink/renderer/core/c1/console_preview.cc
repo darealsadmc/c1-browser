@@ -232,7 +232,7 @@ class Preview {
     Quote(text);
   }
 
-  // `stack` is made when somebody asks for it, and a page can have a say in that. So V8 is asked for the frames instead.
+  // `stack` is made when somebody asks for it, and a page can have a say in that. So V8 is asked for what it keeps instead.
   void AddError(v8::Local<v8::Object> o, size_t depth) {
     Open("error", o);
     if (v8::Local<v8::Value> name = v8::c1::PlainProperty(isolate_, o, "name"); !name.IsEmpty() && name->IsString()) {
@@ -243,19 +243,22 @@ class Preview {
       Key("t");
       Quote(Take(message.As<v8::String>(), kLongest * 5));
     }
-    if (v8::Local<v8::StackTrace> trace = v8::Exception::GetStackTrace(o); !trace.IsEmpty() && trace->GetFrameCount()) {
+    std::array<v8::c1::ErrorCall, kMostFrames> calls;
+    v8::Local<v8::String> text;
+    if (const size_t count = v8::c1::ErrorCalls(isolate_, o, calls, &text)) {
       Key("s");
       out_ += u'[';
-      for (uint32_t i = 0; i < std::min<uint32_t>(static_cast<uint32_t>(trace->GetFrameCount()), kMostFrames); i++) {
-        v8::Local<v8::StackFrame> f = trace->GetFrame(isolate_, i);
-        if (i) out_ += u',';
+      for (const v8::c1::ErrorCall& call : base::span(calls).first(count)) {
+        if (out_.back() == u']') out_ += u',';
         out_ += u'[';
-        for (const int n : {f->GetScriptId(), f->GetLineNumber(), f->GetColumn()}) { Number(n); out_ += u','; }
-        v8::Local<v8::String> name = f->GetFunctionName();
-        Quote(name.IsEmpty() ? std::u16string() : Take(name, kLongestName));
+        for (const int n : {call.script, call.line, call.column}) { Number(n); out_ += u','; }
+        Quote((call.is_async ? u"async " : u"") + Take(call.name, kLongestName));
         out_ += u']';
       }
       out_ += u']';
+    } else if (!text.IsEmpty()) {
+      Key("st");
+      Quote(Take(text, kLongest * 5));
     }
     if (v8::Local<v8::Value> cause = v8::c1::PlainProperty(isolate_, o, "cause"); !cause.IsEmpty() && depth + 1 < kMostInside.size() && Pays()) {
       Key("cause");
