@@ -1,9 +1,9 @@
 // "live": questions to the browser that is open now. Here its profile is made up; live-browser.test.js uses a real one.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { setTimeout } from 'node:timers/promises';
 import { Store } from '../src/store.js';
 import { harness } from '../src/verbs.js';
 import { desk } from './desk.js';
@@ -11,7 +11,8 @@ import { OpenBrowser } from './open-browser.js';
 import { AGENT, shop, Site } from './shop.js';
 import { inParts, Recording } from './write-recording.js';
 
-const HOUR = 3_600_000;
+// An hour, or less when this computer was started only now: no browser is older than that.
+const LONG = Math.min(3_600_000, os.uptime() * 500);
 const open = (t, options) => {
   const all = desk(t);
   return { ...all, browser: new OpenBrowser(path.join(all.dir, 'data/profile'), options) };
@@ -29,7 +30,7 @@ test('without a browser it says so, also when a crash left parts behind', async 
 });
 
 test('parts of an earlier browser are not taken for this one', async (t) => {
-  const { call, dir, browser } = open(t, { started: new Date(Date.now() - HOUR) });
+  const { call, dir, browser } = open(t, { started: new Date(Date.now() - LONG) });
   browser.write(shop());
   browser.crash();
   const silent = new OpenBrowser(path.join(dir, 'data/profile'), { records: false });
@@ -65,6 +66,10 @@ function writtenAfter(bytes, ms, at) {
 const told = (answer) => answer.events.items.map((e) => [e.event, e.what, e.who]);
 
 test('an event has the same number however often and in whatever pieces it is read', async (t) => {
+  // The browser played here can not write while it is asked. With the real clock a slow answer would look like a page
+  // that has fallen silent.
+  const clock = t.mock.timers;
+  clock.enable({ apis: ['Date'], now: Date.now() });
   const { call, dir, browser, file } = open(t, { started: new Date(Date.now() - 100) });
   const bytes = longVisit();
   const begun = Date.now();
@@ -73,14 +78,14 @@ test('an event has the same number however often and in whatever pieces it is re
   for (let [from, at] = [0, 8]; from < bytes.length; from = at) {
     at = writtenAfter(bytes, Date.now() - begun, at);
     browser.write(bytes.subarray(from, at));
-    await setTimeout(37);
+    clock.tick(37);
     // An answer may come later, so only what was asked is compared.
     const now = told(await call('ask', ask)).map(([event, what]) => [event, what.split(' -> ')[0]]);
     assert.deepEqual(now.slice(0, seen.length), seen, 'what was told before stays as it was');
     seen.splice(0, seen.length, ...now);
   }
   assert.ok(seen.length > 40 && seen.length < 80, 'the last moment waits for the rest of its piece');
-  await setTimeout(1200);
+  clock.tick(1200);
   const all = told(await call('ask', ask));
   assert.equal(all.length, 80);
   assert.deepEqual(told(await call('ask', { ...ask, recording: file('whole.c1rec', bytes) })), all);
@@ -123,7 +128,7 @@ test('it goes on across parts, and says when one was removed before it was read'
 });
 
 test('another browser starts another recording', async (t) => {
-  const { call, dir, browser } = open(t, { started: new Date(Date.now() - HOUR) });
+  const { call, dir, browser } = open(t, { started: new Date(Date.now() - LONG) });
   browser.write(shop());
   const { total } = (await call('ask', between)).events;
   browser.crash();
