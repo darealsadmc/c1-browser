@@ -12,6 +12,7 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/darealsadmc/c1-browser/actions/workflows/tests.yml"><img alt="Tests without a browser" src="https://github.com/darealsadmc/c1-browser/actions/workflows/tests.yml/badge.svg?branch=main"></a>
   <a href="LICENSE"><img alt="License" src="https://img.shields.io/github/license/darealsadmc/c1-browser?color=c2410c"></a>
   <img alt="Platform: Windows" src="https://img.shields.io/badge/platform-Windows-c2410c">
   <img alt="Engine: C++" src="https://img.shields.io/badge/engine-C%2B%2B-c2410c">

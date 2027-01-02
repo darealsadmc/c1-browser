@@ -10,7 +10,7 @@ npm test
 npm run lint
 ```
 
-Tests that need our own browser build skip themselves when it is missing. Most of `src/` can be worked on this way.
+The files in `test/needs-browser.txt` start our browser and fail without it, the others do not need it. Most of `src/` can be worked on this way.
 
 ## Find your way
 
@@ -31,6 +31,25 @@ Tests that need our own browser build skip themselves when it is missing. Most o
 | Code on lines, with places and marks | `src/tokens.js`, `src/code-layout.js`, `src/places.js`, `src/code-marks.js`; `interface/code-view.js` shows it |
 | Exact rows for a tool or a comparison | `src/slice.js`; `src/execution.js` for trees, graphs and stacks; `src/execution-verbs.js` and `src/listing-verbs.js` for agents |
 | What is planned, and why a decision was made | [PLAN.md](PLAN.md), then `node tools/progress.js` |
+
+## What runs where
+
+GitHub checks each push to `stage` and `main` and each pull request on its own Windows and Linux machines:
+
+| Workflow | What it does |
+|---|---|
+| `lint` | ESLint, Prettier for everything but CSS and HTML, and the form of the commits (`tools/hooks/pushed`) |
+| `tests` | `cargo test` in `core/`, its release build, and with that build every test file that needs no browser, in parts |
+| `codeql` | Looks for security faults in JavaScript, Rust, C++ and the workflows, also once a week |
+
+What GitHub does not have is our browser and the V8 test program. So these run only on a computer with a build, before `main` gets the work:
+
+- The files in `test/needs-browser.txt`. Every other `*.test.js` runs on GitHub, so a new file that starts a browser fails there until it is
+  on the list. Put it there only if it really starts one.
+- Tests that need the V8 test program (`C1_HOOK`) or the sources of V8. They skip themselves.
+
+The summary of each `tests` run says how many were skipped and why, and names the files that were not run. Green there is not yet a pass on our
+own build. `C1_CORE=<target folder> node test/parts.js run 1 1 report`, then `node test/parts.js tell 1 report`, does the same here.
 
 ## Change the engine
 
