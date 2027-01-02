@@ -57,7 +57,9 @@ test('the second of two equal requests is explained, whoever sent the first', { 
   const empty = await call('payload', { recording, event: sent('/e?q')[1] });
   assert.ok(empty.fields, `an empty one after one with a body: ${JSON.stringify(empty)}`);
   isMadeOf(empty, []); // Its address is written in the script
-  assert.equal(empty.notes, undefined, 'one short replay showed it');
+  await t.test('one short replay showed it', { todo: '#675, needs an engine build' }, () => {
+    assert.equal(empty.notes, undefined);
+  });
   assert.ok((await call('extract', { recording, event: second })).script, 'extract as well');
   const [one, two] = sent('/twice');
   isMadeOf(await call('payload', { recording, event: one }), ['Screen.width']);

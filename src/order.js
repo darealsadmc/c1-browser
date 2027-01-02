@@ -79,9 +79,10 @@ export class OrderBook {
   }
 
   // [{ thread, url, path, worker, turns: [[what, how many times in a row], ...] }], one for each thread that ran
-  // something.
-  threads() {
+  // something. `until`: only what began by then, in microseconds of the recording's clock.
+  threads(until = Infinity) {
     return [...this.#threads]
+      .map(([at, t]) => [at, { ...t, turns: t.turns.filter((turn) => turn.began <= until) }])
       .filter(([, t]) => t.turns.length)
       .map(([thread, { url = '', path = '', worker, scripts, moved, causes, places, turns }]) => {
         const where = (place) => {

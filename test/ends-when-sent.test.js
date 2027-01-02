@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Store } from '../src/store.js';
-import { runNotes, sentAgain, soFar } from '../src/trace-run.js';
+import { orderUntil, runNotes, sentAgain, soFar } from '../src/trace-run.js';
 
 const url = 'https://shop.example/in';
 function room(t) {
@@ -59,9 +59,11 @@ test('as many like it have to come as the page sent before', (t) => {
   const { store, instance, add } = room(t);
   const again = sentAgain(store, { url, method: 'POST', body: Buffer.from('one'), times: 2 }, 0);
   add('one');
+  add('two');
   assert.equal(again.enough(instance), false);
   add('one');
   assert.equal(again.enough(instance), true);
+  assert.equal(again.place, 3);
 });
 
 test('the replay goes on for a moment after it', (t) => {
@@ -70,6 +72,38 @@ test('the replay goes on for a moment after it', (t) => {
   add('one');
   assert.equal(again.enough(instance), false);
   assert.equal(again.isMet, true);
+});
+
+test('another order counts up to the request, and no answer that came later than in the recording', () => {
+  const record = (kind, fields, time = 0) => ({ process: 1, stream: 1, sequence: 0, time, realm: 1, kind, fields });
+  const turns = (...list) => Buffer.from(list.flatMap(([cause, after]) => [cause, 1, after])); // In microseconds
+  const replay = (...list) => [
+    record('StreamBegin', { type: 'page' }),
+    record('RealmBegin', { url: 'https://shop.example/' }),
+    record('Cause', { task: 1, type: 1, name: 'setTimeout' }),
+    record('Cause', { task: 2, type: 1, name: 'setInterval' }),
+    record('RequestStart', { url: 'https://shop.example/picture' }, 20_000),
+    record('RequestStart', { url }, 30_000),
+    record('RequestStart', { url: `${url}#x` }, 90_000),
+    record('Turns', { offset: 0, value: turns(...list) }),
+  ];
+  const recorded = [
+    {
+      url: 'https://shop.example/',
+      path: '',
+      worker: false,
+      turns: [
+        ['task setTimeout', 1],
+        ['answered Window.fetch', 1],
+        ['task setInterval', 1],
+      ],
+    },
+  ];
+  const went = (place, ...list) => orderUntil(recorded, replay(...list), { url, place })[0];
+  assert.equal(went(1, [1, 25], [2, 15]).got, undefined, 'the timer came after the request');
+  assert.match(went(2, [1, 25], [2, 15]).got, /setInterval/, 'and before the second one like it');
+  assert.match(went(1, [2, 5], [1, 15]).got, /setInterval/, 'what was first before the request still counts');
+  assert.equal(orderUntil(recorded, [], { url, place: 1 }), undefined);
 });
 
 test('what such a replay did not come to is no difference, but another answer is', () => {

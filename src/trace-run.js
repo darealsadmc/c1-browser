@@ -7,6 +7,7 @@ import { cutNote } from './browser-end.js';
 import { TRACED, TRACED_WASM } from './build.js';
 import { capture } from './capture.js';
 import { knowsMakers, madeBy } from './made-scripts.js';
+import { compareOrder, OrderBook } from './order.js';
 import { RecordingReader } from './recording.js';
 import { copyToReplay, leftNote, pieces } from './replay.js';
 import { Store } from './store.js';
@@ -109,7 +110,8 @@ const AFTER = 1000; // How long a replay goes on when the request it runs for wa
 /**
  * What tells capture() that a request, { url, method, body?, times }, was sent again: with the same bytes, or by a
  * script and without a body when it has none, since a picture can have the same address. `times`: so many like it have
- * to come, because the page sent others like it before. `isMet`: they did.
+ * to come, because the page sent others like it before. `isMet`: they did. `place`: how many to its address came up to
+ * the last of them.
  */
 export function sentAgain(room, { url, method, body, times = 1 }, after = AFTER) {
   const wanted = body && room.put(body);
@@ -118,14 +120,21 @@ export function sentAgain(room, { url, method, body, times = 1 }, after = AFTER)
     plain(row.url) === plain(url) &&
     (wanted ? row.req_body === wanted : !row.req_body && JSON.parse(row.initiator ?? '{}').type === 'script');
   let met = 0;
+  let place = 0;
   return {
+    get place() {
+      return place;
+    },
     get isMet() {
       return met > 0;
     },
     enough(instance) {
       const rows = () => room.all('SELECT url, req_body, initiator FROM requests WHERE instance=? AND method=?', instance, method); // prettier-ignore
       // The body of a request can become known a moment after the request, and then it may be another one.
-      const isThere = rows().filter(isIt).length >= times;
+      const there = rows().filter((row) => plain(row.url) === plain(url));
+      const last = there.map(isIt).reduce((found, is, n) => (is ? [...found, n] : found), [])[times - 1];
+      const isThere = last !== undefined;
+      place = isThere ? last + 1 : 0;
       met = isThere ? met || Date.now() : 0;
       return met > 0 && Date.now() - met >= after;
     },
@@ -142,6 +151,21 @@ export function soFar(report) {
   const others = (report.others ?? []).filter((x) => !x.isCut);
   if (!left && others.length === (report.others ?? []).length) return report;
   return { ...report, left: 0, others, same: !first && !problems.length && !others.length && !unsure.length };
+}
+
+/**
+ * The order in which code started, up to the moment when the page sent the request that such a replay is for: nothing
+ * in it waits for the network, so an answer can come later than in the recording, and it ends soon after. `recorded`:
+ * the order of the recording, `place`: see sentAgain(). Undefined when the replay did not say when that was.
+ */
+export function orderUntil(recorded, records, { url, place }) {
+  const plain = (address) => address?.split('#')[0];
+  const sent = records.filter((r) => r.kind === 'RequestStart' && plain(r.fields.url) === plain(url));
+  const at = (sent[place - 1] ?? sent.at(-1))?.time;
+  if (at === undefined) return undefined;
+  const book = new OrderBook();
+  for (const r of records) book.add(r);
+  return compareOrder(recorded, book.threads(Number(at) / 1000));
 }
 
 /** Why a replay has no trace of the script, for its error. */
@@ -222,6 +246,10 @@ export async function traceRun(store, id, want, { seconds = SECONDS, keep, until
     const traced = recording.records.filter((r) => r.kind === 'Traced');
     const { replay: report } = JSON.parse(room.instance(made).config);
     if (traced.some((r) => !r.fields.result)) throw new Error('V8 would not start the trace');
+    if (isCut && report?.order?.length) {
+      const recorded = JSON.parse(room.get(JSON.parse(copy.config).order));
+      report.order = orderUntil(recorded, recording.records, { url: until.url, place: again.place }) ?? report.order;
+    }
     return {
       recording,
       traced,
