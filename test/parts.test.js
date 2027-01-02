@@ -56,12 +56,22 @@ test('a part without a report, a file that broke and a missing core make the run
   assert.match(unbuilt.text, /1 tests found no core/);
 });
 
-test('every file that opens our browser is in the list', () => {
+test('every file that opens our browser is in the list, also when a file it uses does', () => {
   const folder = import.meta.dirname;
   const listed = new Set(fs.readFileSync(path.join(folder, 'needs-browser.txt'), 'utf8').split(/\r?\n/));
-  const opens = (name) =>
-    /from '\.\/(c1-page|hands|every-window)\.js'/.test(fs.readFileSync(path.join(folder, name), 'utf8'));
+  const known = new Map(); // Name -> whether it or a file it uses opens the browser
+  const opens = (name) => {
+    if (name === 'c1-page.js') return true;
+    if (known.has(name)) return known.get(name);
+    known.set(name, false); // For files that use each other
+    const text = fs.readFileSync(path.join(folder, name), 'utf8');
+    const used = [
+      ...text.matchAll(/^(?:import|export|\}) .*from '\.\/([\w.-]+\.js)'|^import '\.\/([\w.-]+\.js)'/gm),
+    ].map(([, file, alone]) => file ?? alone);
+    known.set(name, used.some(opens)); // prettier-ignore
+    return known.get(name);
+  };
   const names = fs.readdirSync(folder).filter((name) => name.endsWith('.test.js') && opens(name));
-  assert.ok(names.length > 50);
+  assert.ok(names.length > 90, `${names.length}`);
   assert.deepEqual(names.filter((name) => !listed.has(name)), []); // prettier-ignore
 });

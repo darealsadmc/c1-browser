@@ -150,6 +150,7 @@ windows-api.test.js
 windows-breakpoints.test.js
 windows-chat.test.js
 windows-code.test.js
+windows-console.test.js
 windows-cookies.test.js
 windows-execution.test.js
 windows-fingerprint.test.js
