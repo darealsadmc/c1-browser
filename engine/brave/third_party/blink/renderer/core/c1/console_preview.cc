@@ -139,8 +139,9 @@ class Preview {
 
   void AddObject(v8::Local<v8::Object> o, size_t depth) {
     if (o->IsFunction()) { AddFunction(o.As<v8::Function>()); return; }
-    if (o->IsApiWrapper()) { AddWrapper(o); return; }
+    // V8 calls these wrappers too.
     if (o->IsArrayBufferView() || o->IsArrayBuffer() || o->IsSharedArrayBuffer()) { AddBytes(o); return; }
+    if (o->IsApiWrapper()) { AddWrapper(o); return; }
     if (o->IsDate()) { Open("date", o); Key("n"); AddNumber(o.As<v8::Date>()->ValueOf()); }
     else if (o->IsRegExp()) AddRegExp(o.As<v8::RegExp>());
     else if (o->IsNativeError()) AddError(o, depth);
