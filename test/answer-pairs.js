@@ -64,22 +64,14 @@ const withoutEnds = (answer) => {
   return { ...answer, result: { ...answer.result, events: events.map((e) => (isEnd(e) ? without(e) : e)) } };
 };
 
-// JavaScript also counts the modules of hidden sites and private windows there.
-const SILENT = 'WebAssembly modules of which no call was recorded';
 // The recording of a saved session can hold events that the session lacks. JavaScript counts all and shows some.
 // The words after this are those of the JavaScript engine.
 const AFTER_THIS = /(was not understood: )(?:[^"\\]|\\.)*"/g;
 export const compared = (answer) => {
   const { result } = withoutEnds(answer);
   if (!result) return answer;
-  const spots = (list) => {
-    const left = list.filter(({ note }) => note !== SILENT);
-    return left.length ? left : undefined;
-  };
-  const { cannot_tell: cannot, could_hide: could, ...others } = result;
-  const shown = { ...(cannot && { cannot_tell: spots(cannot) }), ...(could && { could_hide: spots(could) }) };
-  const list = Array.isArray(others.events) && { events: others.events.filter(({ event }) => event !== undefined) };
-  return JSON.parse(JSON.stringify({ ...others, ...shown, ...list }).replace(AFTER_THIS, '$1"'));
+  const list = Array.isArray(result.events) && { events: result.events.filter(({ event }) => event !== undefined) };
+  return JSON.parse(JSON.stringify({ ...result, ...list }).replace(AFTER_THIS, '$1"'));
 };
 
 const KINDS = ['take', 'send', 'store', 'message', 'wasm', 'run', 'agent', 'pause'];

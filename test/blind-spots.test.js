@@ -1,6 +1,7 @@
 // What a recording cannot tell, and that an answer without a result names it: absence proves nothing where the
 // recording is blind.
 import assert from 'node:assert/strict';
+import path from 'node:path';
 import test from 'node:test';
 import { blindSpots, couldHide } from '../src/blind-spots.js';
 import { cutOf } from '../src/cut-values.js';
@@ -99,4 +100,34 @@ test('for one page only its own calls count, and a quiet recording has nothing t
   assert.deepEqual(blindSpots(session, { page: 'b' }), []);
   assert.deepEqual(couldHide({ ...session, totals: [] }), []);
   assert.ok(shop().length, 'the shop of the other tests stays as it is');
+});
+
+test('a module is counted only where its page may be seen', async (t) => {
+  const { dir, call, file } = desk(t, { typed: true }); // As an agent asks
+  const { C1_PROFILE: before = '' } = process.env;
+  process.env.C1_PROFILE = path.join(dir, 'profile');
+  t.after(() => {
+    process.env.C1_PROFILE = before;
+  });
+  const allow = (hidden) =>
+    file('profile/C1 agents.json', JSON.stringify({ level: 'read', redact: false, sites: [], hidden }));
+  const withModule = (flags) => {
+    const site = new Site('https://shop.example/', { flags });
+    site.add('ScriptCompiled', { script: 5, type: 2, url: 'https://shop.example/a.wasm', source: 'x' });
+    return site.end();
+  };
+  const counted = async (recording) => {
+    const { cannot_tell: cannot = [] } = await call('overview', { recording });
+    const { could_hide: could = [] } = await call('events', { recording, kind: 'wasm' });
+    return [cannot, could].map((rows) => of(rows, 'wasm')?.n);
+  };
+  const open = file('open.c1rec', withModule());
+  const inPrivate = file('private.c1rec', withModule(2)); // Flag 2: the process of a private window
+  allow([]);
+  assert.deepEqual(await counted(open), [1, 1]);
+  assert.deepEqual(await counted(inPrivate), [undefined, undefined]);
+  allow(['other.example']);
+  assert.deepEqual(await counted(open), [1, 1]);
+  allow(['shop.example']);
+  assert.deepEqual(await counted(open), [undefined, undefined]);
 });

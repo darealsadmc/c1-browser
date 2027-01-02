@@ -72,7 +72,7 @@ export function blindSpots(session, { page } = {}) {
   const limited = apis.filter((a) => a.told && a.calls > a.told);
   const cut = cutValues(session, isWanted);
   const wasm = wasmCalls(session.items, isWanted);
-  const modules = session.scripts.filter((s) => s.kind === 'wasm' && isWanted(s));
+  const modules = session.scripts.filter((s) => s.kind === 'wasm' && !s.veiled && isWanted(s));
   const isSilent = modules.length > 0 && !session.items.some((i) => i?.kind === 'wasm' && isWanted(i));
   const { values = 0, bodies = 0 } = session.dropped ?? {};
   const lost = [...Map.groupBy(session.least ?? [], ([, why]) => why)].map(([why, list]) => ({
