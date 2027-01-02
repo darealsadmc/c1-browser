@@ -39,6 +39,8 @@ const SEEN = ['--disable-background-timer-throttling', '--disable-renderer-backg
 // Started the way a person starts it: without a word about recording.
 export async function start(t, { profile: given, args = [], url = 'about:blank' } = {}) {
   const profile = given ?? fs.mkdtempSync(path.join(os.tmpdir(), 'c1-interface-'));
+  const portFile = path.join(profile, 'DevToolsActivePort');
+  fs.rmSync(portFile, { force: true }); // A browser that had this profile before leaves its port there.
   const proc = spawn(
     findBrave(),
     [
@@ -63,7 +65,6 @@ export async function start(t, { profile: given, args = [], url = 'about:blank' 
     await exited;
     await clear(t, profile);
   });
-  const portFile = path.join(profile, 'DevToolsActivePort');
   for (let i = 0; i < 100 && !fs.existsSync(portFile); i++) await sleep(100);
   await sleep(100);
   const [port, address] = fs.readFileSync(portFile, 'utf8').trim().split('\n');

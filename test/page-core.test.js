@@ -16,7 +16,7 @@ import { traceOf } from '../src/step-traces.js';
 const skip = noBrowser || noHook || noCore;
 const EVALS = `[() => eval('1'), () => new Function('return 1')()].map((run) => { try { return run(); } catch (e) { return e.name; } })`;
 // These run instead of the worker of the VM view, with the same rules.
-const RECORDS = `import { decodersFrom, dispatchFrom, pickerFoundBy, searchedBy } from './core.js';
+const RECORDS = `import { decodersFrom, dispatchFrom, searchedBy } from './core.js';
   import { Threads } from './step-threads.js';
   import { RecordingReader } from './recording.js';
   import { Buffer, readCore } from './platform.js';
@@ -39,7 +39,7 @@ const WORKER = `${RECORDS}
   try {
     const records = recordsOf();
     const answers = found(records, { decodersFrom, dispatchFrom });
-    postMessage({ by: [searchedBy(records), pickerFoundBy(records)], answers, evals: ${EVALS} });
+    postMessage({ by: searchedBy(records), answers, evals: ${EVALS} });
   } catch (e) {
     postMessage({ error: e.stack });
   }`;
@@ -101,11 +101,11 @@ async function open(t, worker = WORKER, source = SOURCE) {
 test('the worker of the VM view gets the same answers from the core as Node', { skip, timeout: 60000 }, async (t) => {
   const c1 = await open(t);
   const said = await c1(
-    `new Promise((ok) => { const w = makeWorker(); w.onmessage = (e) => ok(e.data); w.onerror = (e) => ok({ error: e.message }); })`,
+    `new Promise((ok) => { const w = makeWorker(); w.onmessage = (e) => ok(e.data); w.onerror = (e) => ok({ error: e.message ?? 'a file or a name of it is missing' }); })`,
   );
   assert.equal(said.error, undefined);
   assert.deepEqual(said.evals, ['EvalError', 'EvalError'], 'a text became code');
-  assert.deepEqual(said.by, ['Rust', 'Rust']);
+  assert.equal(said.by, 'Rust');
   const [records] = await traceOf(SOURCE);
   const here = found(records, { decodersFrom, dispatchFrom });
   assert.ok(here[1], 'the program was found');
@@ -121,7 +121,7 @@ test('the page itself makes the core as well, and no text becomes code', { skip,
 
 test(
   'the page stops the core while it computes, and the next question is answered',
-  { skip, timeout: 60000, todo: 'comes with build 53' },
+  { skip, timeout: 60000, todo: 'the engine does not keep the page apart from others yet, #437' },
   async (t) => {
     const c1 = await open(t, STOPPED, LONG);
     const { error, ended, isWhole, by, heard } = await c1('stopped()');

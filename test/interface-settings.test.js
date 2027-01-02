@@ -1,12 +1,14 @@
 // The settings of the recorder in the view of recordings, with real clicks, and what the last line says of a session.
 // scripts/interface.js takes what the engine takes from build 53 on.
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import test from 'node:test';
 import { SETTINGS } from '../scripts/interface.js';
 import { serve, skip, start, until } from './c1-page.js';
 import { hands, openRecording, the } from './hands.js';
 import { shop } from './shop.js';
-import { folderOf } from './vm-loop.js';
 
 const REQUEST = `import('./platform.js').then(({ request }) => request('state'))`;
 const pick = (label, title) => the(`[aria-label="${label}"] [role=radio]`, new RegExp(`^${title}$`));
@@ -127,9 +129,9 @@ test('the last line says how long a session is kept and that its beginning is go
   }
 }); // prettier-ignore
 
-test('the settings hold in the browser after a restart', { skip, todo: 'comes with build 54', timeout: 120000 }, async (t) => {
+test('the settings hold in the browser after a restart', { skip, timeout: 120000 }, async (t) => {
   const home = await serve(t, { '/': ['text/html', '<!doctype html><title>t</title><link rel=icon href="data:,">'] });
-  const profile = folderOf(t);
+  const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'c1-interface-')); // `start` clears it when the browsers are gone.
   const first = await start(t, { profile });
   const c1 = await first.open('chrome://c1/#Recordings');
   const { click, write, key } = hands(c1);

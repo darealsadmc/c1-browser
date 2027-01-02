@@ -57,7 +57,13 @@ async function visit(t, script, { args = [] } = {}) {
   session.end();
   const reader = new RecordingReader();
   const calls = [...reader.feed(Buffer.from(bytes))].filter((r) => r.kind === 'ApiCall' || r.kind === 'ApiAnswer');
-  return { said, calls: calls.map((r) => ({ kind: r.kind, ...r.fields })), items: session.items, raws: session.raws };
+  return {
+    said,
+    calls: calls.map((r) => ({ kind: r.kind, ...r.fields })),
+    items: session.items,
+    totals: session.totals,
+    raws: session.raws,
+  };
 }
 
 const MANY = `
@@ -79,15 +85,15 @@ test('a new line is told after the limit of an API', { skip, timeout: 90000 }, a
 const READ = {
   'text()': ['(r) => r.text()'],
   'clone().text()': ['(r) => r.clone().text()'],
-  'blob()': ['(r) => r.blob()', 54],
-  'clone().blob()': ['(r) => r.clone().blob()', 54],
-  'body, to its end': ['async (r) => { if (r.body) for await (const part of r.body); }', 54],
-  'body, one read': ['(r) => r.body.getReader().read()', 54],
-  'clone().body': ['(r) => end(r.clone().body)', 54],
-  'body.tee()': ['(r) => Promise.all(r.body.tee().map(end))', 54],
-  'body through a decoder': ['(r) => end(r.body.pipeThrough(new TextDecoderStream()))', 54],
-  'new Response(body)': ['(r) => new Response(r.body).text()', 54],
-  'textStream()': ['(r) => end(r.textStream())', 54],
+  'blob()': ['(r) => r.blob()'],
+  'clone().blob()': ['(r) => r.clone().blob()'],
+  'body, to its end': ['async (r) => { if (r.body) for await (const part of r.body); }'],
+  'body, one read': ['(r) => r.body.getReader().read()'],
+  'clone().body': ['(r) => end(r.clone().body)'],
+  'body.tee()': ['(r) => Promise.all(r.body.tee().map(end))'],
+  'body through a decoder': ['(r) => end(r.body.pipeThrough(new TextDecoderStream()))'],
+  'new Response(body)': ['(r) => new Response(r.body).text()', '#655'],
+  'textStream()': ['(r) => end(r.textStream())'],
 };
 const storedFor = (way) => JSON.stringify({ way, text: 'x'.repeat(100_000) });
 const READS = `(async () => {
@@ -112,8 +118,8 @@ test(
     const { said, items, raws } = await visit(t, READS);
     assert.deepEqual(JSON.parse(said), {}, 'the page could read all of them');
     const answers = items.filter((i) => i?.how === 'was answered').map((i) => String(raws.get(i.id)?.value));
-    for (const [way, [, build]] of Object.entries(READ))
-      await t.test(way, { todo: build && `comes with build ${build}` }, () => {
+    for (const [way, [, issue]] of Object.entries(READ))
+      await t.test(way, { todo: issue && `told twice, ${issue}` }, () => {
         const mine = answers.filter((answer) => answer.startsWith(`{"way":${JSON.stringify(way)}`));
         assert.equal(mine.length, 1, 'once');
         // One read gives what had come by then.
@@ -179,7 +185,7 @@ test('what a page stores in IndexedDB and Cache and reads again is told', { skip
 });
 
 const LISTS = `
-  document.body.insertAdjacentHTML('beforeend', '<p class="one two" data-id="7"></p><form id=mine><input name=email></form>');
+  document.body.insertAdjacentHTML('beforeend', '<p class="one two" data-id="7"></p><form name=mine><input name=email></form>');
   const p = document.querySelector('p');
   document.querySelectorAll('p')[0];
   document.forms.mine;
@@ -199,31 +205,31 @@ const LISTS = `
   for (let i = 0; i < 50000; i++) document.all[1];
   fetch('/done');`;
 
-test(
-  'what a script takes from a list, and who tried what throws, is told',
-  { skip, todo: 'document.mine comes with build 54', timeout: 90000 },
-  async (t) => {
-    const { calls, items } = await visit(t, LISTS);
-    const told = calls.filter((c) => c.stack?.length);
-    const has = (api, name, ...args) =>
-      told.some((c) => c.api === api && c.name === name && args.every((a, i) => c.arguments?.[i]?.value === a));
-    assert.ok(has('NodeList', 'item', 0) && has('HTMLAllCollection', 'item', 0) && has('DOMTokenList', 'item', 1));
-    assert.ok(has('HTMLCollection', 'namedItem', 'mine') && has('HTMLFormElement', 'namedItem', 'email'));
-    assert.ok(has('DOMStringMap', 'namedItem', 'id') && has('HTMLDocument', 'namedItem', 'mine'));
-    assert.ok(told.some((c) => c.api.startsWith('CSSStyle') && c.name === 'item' && typeof c.value === 'string'));
-    assert.ok(!has('HTMLCollection', 'namedItem', 'nothing'));
-    assert.equal(told.filter((c) => c.api === 'PluginArray' && c.name === 'item').length, 1, 'told once and not twice');
-    assert.ok(has('chrome', 'loadTimes') && has('chrome', 'csi'));
-    assert.ok(
-      told.some((c) => c.name === 'Navigator' && c.valueKind === 'threw'),
-      'who tried new Navigator()',
-    );
-    assert.ok(told.some((c) => c.name === 'createElement' && c.valueKind === 'threw' && c.arguments[0].value === '1'));
-    // A loop leaves few records and an exact number.
-    assert.ok(told.filter((c) => c.api === 'HTMLAllCollection').length < 60);
-    assert.equal(allCallsIn(items.filter((i) => i.name === 'HTMLAllCollection.item')), 50001);
-  },
-);
+test('what a script takes from a list, and who tried what throws, is told', { skip, timeout: 90000 }, async (t) => {
+  const { calls, totals } = await visit(t, LISTS);
+  const told = calls.filter((c) => c.stack?.length);
+  const has = (api, name, ...args) =>
+    told.some((c) => c.api === api && c.name === name && args.every((a, i) => c.arguments?.[i]?.value === a));
+  assert.ok(has('NodeList', 'item', 0) && has('HTMLAllCollection', 'item', 0) && has('DOMTokenList', 'item', 1));
+  assert.ok(has('HTMLCollection', 'namedItem', 'mine') && has('HTMLFormElement', 'namedItem', 'email'));
+  assert.ok(has('DOMStringMap', 'namedItem', 'id') && has('HTMLDocument', 'namedItem', 'mine'));
+  assert.ok(told.some((c) => c.api.startsWith('CSSStyle') && c.name === 'item' && typeof c.value === 'string'));
+  assert.ok(!has('HTMLCollection', 'namedItem', 'nothing'));
+  assert.equal(told.filter((c) => c.api === 'PluginArray' && c.name === 'item').length, 1, 'told once and not twice');
+  assert.ok(has('chrome', 'loadTimes') && has('chrome', 'csi'));
+  assert.ok(
+    told.some((c) => c.name === 'Navigator' && c.valueKind === 'threw'),
+    'who tried new Navigator()',
+  );
+  assert.ok(told.some((c) => c.name === 'createElement' && c.valueKind === 'threw' && c.arguments[0].value === '1'));
+  // A loop leaves few records and an exact number.
+  assert.ok(told.filter((c) => c.api === 'HTMLAllCollection').length < 60);
+  const exact = totals.filter((one) => one.name === 'HTMLAllCollection.item').map((one) => one.n);
+  assert.equal(
+    exact.reduce((sum, n) => sum + n, 0),
+    50001,
+  );
+});
 
 test('all calls of a line are counted whether they are told or not', { skip, timeout: 90000 }, async (t) => {
   const { items } = await visit(t, 'for (let i = 0; i < 1500; i++) navigator.platform; fetch("/done")');

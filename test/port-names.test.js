@@ -48,7 +48,7 @@ async function portsOf(t, scripts, delays, before = '') {
   for (const { turns } of JSON.parse(store.get(order).toString('utf8')))
     for (const [what, n] of turns) {
       if (!what.startsWith('message MessagePort.onmessage')) continue;
-      const name = what.replace(/127\.0\.0\.1:\d+/, 'HOST');
+      const name = what.replace(/127\.0\.0\.1:\d+/g, 'HOST');
       counts[name] = (counts[name] ?? 0) + n;
     }
   return counts;
@@ -81,7 +81,7 @@ for (const [name, make, before] of [
 ])
   test(
     `the ports ${name} keep their names when the scripts come in another order`,
-    { skip, todo: 'comes with build 54', timeout: 90000 },
+    { skip, timeout: 90000 },
     async (t) => {
       const scripts = [make(1), make(3)];
       const first = await portsOf(t, scripts, [50, 900], before);

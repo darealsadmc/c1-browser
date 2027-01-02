@@ -193,7 +193,7 @@ const HIDDEN_CLOCKS = page(`(async () => {
   send();
 })();`);
 const CLOCKS = {
-  'performance.toJSON()': [['origin', 'json'], 'comes with build 54'],
+  'performance.toJSON()': [['origin', 'json']],
   'the times of an animation': [['before', 'began', 'now']],
   'the style of something that moves': [['style', 'byName']],
   'an animation that the page set itself': [['set']],

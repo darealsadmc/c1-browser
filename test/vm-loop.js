@@ -13,7 +13,14 @@ case 4:a=C[p++];b=C[p++];if(r[a])p=b;break;case 5:out=r[C[p++]];on=0}}return out
 
 export function folderOf(t) {
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'c1-desk-'));
-  t.after(() => fs.rmSync(folder, { recursive: true, force: true }));
+  const remove = () => fs.rmSync(folder, { recursive: true, force: true });
+  t.after(() => {
+    try {
+      remove();
+    } catch {
+      process.once('exit', remove); // A browser that a later step of the test ends still has it open.
+    }
+  });
   return folder;
 }
 

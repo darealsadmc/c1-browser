@@ -76,13 +76,13 @@ const READERS = {
   stream: async (r) => JSON.parse(new TextDecoder().decode((await r.body.getReader().read()).value)).token,
   blob: async (r) => JSON.parse(await (await r.blob()).text()).token,
 };
-for (const [names, todo] of [[['json', 'text', 'bytes']], [['stream', 'blob'], 'comes with build 54']])
-  test(
-    `what a page reads out of a cache with ${names.join(', ')} is hidden`,
-    { skip, todo, timeout: 60000 },
-    async (t) => {
-      const tokens = Object.fromEntries(names.map((name, n) => [name, Object.values(VALUES)[n]]));
-      const code = `(async () => {
+for (const names of [
+  ['json', 'text', 'bytes'],
+  ['stream', 'blob'],
+])
+  test(`what a page reads out of a cache with ${names.join(', ')} is hidden`, { skip, timeout: 60000 }, async (t) => {
+    const tokens = Object.fromEntries(names.map((name, n) => [name, Object.values(VALUES)[n]]));
+    const code = `(async () => {
       const cache = await caches.open('c');
       const readers = { ${names.map((name) => `${name}: ${READERS[name]}`)} };
       for (const [name, token] of Object.entries(${JSON.stringify(tokens)})) {
@@ -91,17 +91,16 @@ for (const [names, todo] of [[['json', 'text', 'bytes']], [['stream', 'blob'], '
         await fetch('/sent', { method: 'POST', body: JSON.stringify({ ['mark-' + name]: read }) });
       }
     })();`;
-      const page = `<!doctype html><title>t</title><link rel=icon href="data:,"><script src=/a.js></script>`;
-      const home = await serve(t, { '/': ['text/html', page], '/a.js': ['text/javascript', code] });
-      const store = Store.temporary();
-      t.after(() => store.remove());
-      const { call } = harness(store, { typed: true, mask: true });
-      await call('capture', { url: `${home}/`, headless: true });
-      for (const [name, value] of Object.entries(tokens)) {
-        const { total, recordings } = await call('search', { text: `mark-${name}` });
-        assert.ok(total > 0, name);
-        const sent = JSON.stringify(recordings).split(`mark-${name}`).slice(1).join();
-        assert.ok(!sent.includes(value), name);
-      }
-    },
-  );
+    const page = `<!doctype html><title>t</title><link rel=icon href="data:,"><script src=/a.js></script>`;
+    const home = await serve(t, { '/': ['text/html', page], '/a.js': ['text/javascript', code] });
+    const store = Store.temporary();
+    t.after(() => store.remove());
+    const { call } = harness(store, { typed: true, mask: true });
+    await call('capture', { url: `${home}/`, headless: true });
+    for (const [name, value] of Object.entries(tokens)) {
+      const { total, recordings } = await call('search', { text: `mark-${name}` });
+      assert.ok(total > 0, name);
+      const sent = JSON.stringify(recordings).split(`mark-${name}`).slice(1).join();
+      assert.ok(!sent.includes(value), name);
+    }
+  });
