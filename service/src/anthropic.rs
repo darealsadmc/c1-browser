@@ -98,7 +98,8 @@ impl Format for Anthropic {
         }
         let address = format!("{}/v1/models/{}", model.address, model.model);
         let fields = self.fields(model, key);
-        let answer = send(&Request { method: "GET", address: &address, fields, body: b"" }, &Stop::default())?;
+        let answer =
+            send(&Request { method: "GET", address: &address, fields, body: b"", may_move: false }, &Stop::default())?;
         let status = answer.status;
         let body = answer.all(1 << 20)?;
         match status {

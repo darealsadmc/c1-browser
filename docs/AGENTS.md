@@ -445,7 +445,9 @@ echo '{"ask":"What does this site read about me?"}' | c1 talk
   Anthropic, for OpenRouter, which says it, and where `price` was given.
 
 One JSON object a line goes in: `{"ask":"…"}`, `{"stop":true}`, `{"new":{"act":false}}` for a new conversation, `{"models":true}`,
-`{"add":{"provider":"…","model":"…","key":"…"}}`, `{"choose":"…"}`, `{"remove":"…"}`. These come out:
+`{"add":{"provider":"…","model":"…","key":"…"}}`, `{"choose":"…"}`, `{"remove":"…"}`. For speech: `{"voice":true}` asks how it stands,
+`{"install_voice":true}` fetches what it needs, `{"listen":true,"microphone":"<id>"}` opens the microphone, `{"listen":false}` ends with the text
+and `{"listen":"drop"}` without. These come out:
 
 | `is` | With | Meaning |
 |---|---|---|
@@ -458,7 +460,14 @@ One JSON object a line goes in: `{"ask":"…"}`, `{"stop":true}`, `{"new":{"act"
 | `got` | `id`, `ok`, `letters`, `ms`, `why` | The command is done, or why it was refused |
 | `waits` | `why`, `seconds` | The provider is busy or the line broke. It asks again, and what was written of this answer so far does not count |
 | `done`, `limit`, `stopped`, `failed` | `steps`, `read`, `cached`, `written`, `cost`, `ms`, `why` | The end. Tokens are counted for the question. After a limit, the next question goes on |
+| `voice` | `state`, `percent`, `size`, `why` | Speech is `missing`, `loading`, `ready` or `busy` |
+| `devices` | `microphones`, `output` | What is connected, each with `id`, `name` and `kind`: `headset`, `headphones`, `microphone`, … Again after a change |
+| `hears`, `heard` | `level`, `text` | How loud it is, 0 to 100, twenty times in a second, and what was said |
 | `models`, `refused` | `models`, `providers`, `why` | The list after a change, or what was wrong with a line |
+
+**Speech** becomes text on this computer, with [whisper.cpp](https://github.com/ggml-org/whisper.cpp) 1.9.2 and its model `base`, which knows 99
+languages. Both are fetched once, 68 MB, when you agree, and are used only if their SHA-256 is right. They lie in `voice` of the store. The
+sound stays in memory and is gone afterwards.
 
 Commands that only read run side by side. A call that was cut off, is no JSON or names a command that is not allowed never runs. Tested with a
 made-up provider in both formats; a conversation with a real model has not been tried yet.

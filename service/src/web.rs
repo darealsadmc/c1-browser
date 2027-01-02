@@ -13,6 +13,8 @@ pub struct Request<'a> {
     pub address: &'a str,
     pub fields: Vec<(&'a str, String)>,
     pub body: &'a [u8],
+    /// Whether another address may answer instead. Never with a key.
+    pub may_move: bool,
 }
 #[derive(Debug, PartialEq)]
 pub struct Address {
@@ -229,7 +231,9 @@ mod system {
             let request =
                 WinHttpOpenRequest(connection.0, method.as_ptr(), path.as_ptr(), null(), null(), null(), flags);
             let request = opened(request)?;
-            done(WinHttpSetOption(request.0, DISABLE, (&raw const NO_REDIRECTS).cast(), 4))?;
+            if !asked.may_move {
+                done(WinHttpSetOption(request.0, DISABLE, (&raw const NO_REDIRECTS).cast(), 4))?;
+            }
             let open = Open { _session: session, _connection: connection, request: request.0, stop: stop.clone() };
             // From here on `stop` closes it.
             let is_over = stop.with(|it| {

@@ -132,6 +132,14 @@ for (const [kind, format] of Object.entries(FORMATS)) {
     await t.test('the next question is taken as soon as the last line of an answer is there', async () => {
       for (let n = 0; n < 40; n++) assert.equal((await talk.ask(`Question ${n}`)).at(-1).is, 'done');
     });
+    await t.test('speech is off until the person has it installed', async () => {
+      talk.say({ voice: true });
+      const about = (await talk.until('voice')).at(-1);
+      assert.deepEqual([about.state, about.size > 6e7, about.why], ['missing', true, undefined]);
+      talk.say({ listen: true });
+      const refused = (await talk.until('voice')).at(-1);
+      assert.match(refused.why, /not installed/);
+    });
     await t.test('a limit stops it between two steps', async () => {
       const short = talking(data, '--steps', '2');
       made.next.push({ calls: [overview] }, { calls: [overview] }, { text: 'Now' });

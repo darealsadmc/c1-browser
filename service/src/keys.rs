@@ -72,7 +72,7 @@ impl Keys {
     }
 }
 
-fn hex(bytes: &[u8]) -> String {
+pub fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
@@ -120,7 +120,7 @@ fn of_primes(count: usize, power: u32) -> Vec<u32> {
     };
     (2u128..).filter(is_prime).take(count).map(root).collect()
 }
-fn sha256(bytes: &[u8]) -> [u8; 32] {
+pub fn sha256(bytes: &[u8]) -> [u8; 32] {
     let rounds = of_primes(64, 3);
     let mut state = of_primes(8, 2);
     let mut all = bytes.to_vec();

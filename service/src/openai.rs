@@ -56,7 +56,8 @@ impl Format for OpenAi {
     fn check(&self, model: &mut Model, key: Option<&str>) -> Result<(), String> {
         let address = format!("{}/models", model.address);
         let fields = self.fields(model, key);
-        let answer = send(&Request { method: "GET", address: &address, fields, body: b"" }, &Stop::default())?;
+        let answer =
+            send(&Request { method: "GET", address: &address, fields, body: b"", may_move: false }, &Stop::default())?;
         let status = answer.status;
         let body = answer.all(32 << 20)?;
         match status {

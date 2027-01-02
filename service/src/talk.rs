@@ -6,10 +6,13 @@ use crate::format::{self, Call, End, Given, Heard, Question, Reply, Stream, Used
 use crate::json::Json;
 use crate::models::{said, without, Model, Models};
 use crate::points::{points_in, HOW_TO_POINT};
+use crate::sound::{devices, Device, Devices};
+use crate::voice::{Voice, SIZE};
 use crate::web::{send, Request, Stop};
+use std::cell::Cell;
 use std::io::{BufRead, Write};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::channel;
+use std::sync::mpsc::{channel, RecvTimeoutError};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -194,7 +197,8 @@ impl<'a> Talk<'a> {
     ) -> Result<Reply, (Wrong, Option<u64>)> {
         fields.push(("Content-Type", "application/json".into()));
         let passing = |why: String| (Wrong::passing(why), None);
-        let mut answer = send(&Request { method: "POST", address, fields, body }, &self.stop).map_err(passing)?;
+        let mut answer =
+            send(&Request { method: "POST", address, fields, body, may_move: false }, &self.stop).map_err(passing)?;
         let (status, wait) = (answer.status, answer.wait);
         if status != 200 {
             let why = said(status, &answer.all(1 << 20).unwrap_or_default());
@@ -292,13 +296,23 @@ enum Work {
     Add(Json),
     New { may_act: bool },
 }
+const KNOWN: &str = "There are ask, stop, new, models, add, choose, remove, voice, install_voice and listen";
 /// Every work ends with one of these lines, and says none of them before.
 const LAST: [&str; 7] = ["done", "limit", "stopped", "failed", "models", "refused", "new"];
 
-/// Lines of JSON come in until the input ends: `ask`, `stop`, `new`, and `models`, `add`, `choose`, `remove` for the models.
+fn shown(device: &Device) -> Json {
+    let text = |text: &str| Json::text(text);
+    Json::object([("id", text(&device.id)), ("name", text(&device.name)), ("kind", text(device.kind.name()))])
+}
+/// How often it looks whether somebody has put a microphone or headphones in or out
+const LOOK: Duration = Duration::from_secs(2);
+
+/// Lines of JSON come in until the input ends: `ask`, `stop`, `new`, `models`, `add`, `choose` and `remove` for the models,
+/// and `voice`, `install_voice` and `listen` for speech, which goes on beside an answer.
 pub fn serve(
     models: &Models,
     behind: &Behind,
+    voice: &Voice,
     limits: Limits,
     may_act: bool,
     input: impl BufRead,
@@ -353,6 +367,41 @@ pub fn serve(
                 }
             }
         });
+        let (ends, over) = channel::<()>();
+        let mut over = Some(over);
+        let say_devices = move |Devices { microphones, output }: Devices| {
+            let microphones = Json::List(microphones.iter().map(shown).collect());
+            tell(line(
+                "devices",
+                [("microphones", microphones), ("output", output.as_ref().map_or(Json::Null, shown))],
+            ));
+        };
+        // What speech to text is doing. `why` says what went wrong.
+        let speech = move |state: &str, more: Option<(&str, Json)>| {
+            let mut line = line("voice", [("state", Json::text(state)), ("size", Json::number(SIZE))]);
+            more.into_iter().for_each(|(name, value)| line.set(name, value));
+            tell(line);
+        };
+        let rest = move |why: Option<String>| {
+            speech(voice.state(), why.map(|why| ("why", Json::Text(why))));
+        };
+        let install = move || {
+            let shown = Cell::new(None);
+            let done = voice.fetch(|has| {
+                let part = has * 100 / SIZE;
+                if shown.replace(Some(part)) != Some(part) {
+                    speech("loading", Some(("percent", Json::number(part))));
+                }
+            });
+            rest(done.err());
+        };
+        let listen = move |microphone: Option<String>| match voice
+            .listen(microphone.as_deref(), |level| tell(line("hears", [("level", Json::number(level))])))
+        {
+            Ok(Some(text)) => tell(line("heard", [("text", Json::Text(text))])),
+            Ok(None) => rest(None),
+            Err(why) => rest(Some(why)),
+        };
         let begin = |work: Work| {
             if is_busy.swap(true, Ordering::SeqCst) {
                 return tell(failed("refused", "It is still answering. Stop it first"));
@@ -392,10 +441,37 @@ pub fn serve(
                 Some(("add", asked)) => begin(Work::Add(asked.clone())),
                 Some(("choose", Json::Text(name))) => done(models.choose(name)),
                 Some(("remove", Json::Text(name))) => done(models.remove(name)),
-                _ => tell(failed("refused", "There are ask, stop, new, models, add, choose and remove")),
+                Some(("voice", _)) => {
+                    say_devices(devices());
+                    rest(None);
+                    if let Some(over) = over.take() {
+                        scope.spawn(move || {
+                            let mut last = devices();
+                            while over.recv_timeout(LOOK) == Err(RecvTimeoutError::Timeout) {
+                                let now = devices();
+                                if now != last {
+                                    say_devices(now.clone());
+                                    last = now;
+                                }
+                            }
+                        });
+                    }
+                }
+                Some(("install_voice", _)) => drop(scope.spawn(install)),
+                Some(("listen", Json::Bool(true))) => match voice.start() {
+                    Ok(()) => {
+                        let microphone = line.text_at(&["microphone"]).map(str::to_string);
+                        scope.spawn(move || listen(microphone));
+                    }
+                    Err(why) => rest(Some(why)),
+                },
+                Some(("listen", how)) => voice.end(*how == Json::Bool(false)),
+                _ => tell(failed("refused", KNOWN)),
             }
         }
         stop.now();
+        voice.close();
+        drop(ends);
         drop(to);
     });
 }
@@ -434,10 +510,11 @@ mod tests {
     fn a_question_right_after_an_answer_is_taken() {
         let models = Models::at(std::env::temp_dir().join("no-models-here.json"));
         let behind = Behind::new(vec!["nothing".into()]);
+        let voice = Voice::at("no-voice-here");
         let ((says, said), (to, lines)) = (channel(), channel());
         std::thread::scope(|scope| {
             let input = BufReader::new(Writer(said));
-            scope.spawn(|| serve(&models, &behind, Limits::default(), false, input, Reader(to, String::new())));
+            scope.spawn(|| serve(&models, &behind, &voice, Limits::default(), false, input, Reader(to, String::new())));
             for _ in 0..3 {
                 says.send("{\"ask\":\"Hello\"}\n").unwrap();
                 let end = lines.iter().find(|line| LAST.iter().any(|is| line.contains(&format!("\"{is}\"")))).unwrap();

@@ -10,6 +10,8 @@ pub mod keys;
 pub mod models;
 pub mod openai;
 pub mod points;
+pub mod sound;
 pub mod talk;
 pub mod vault;
+pub mod voice;
 pub mod web;

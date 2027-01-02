@@ -8,6 +8,8 @@ use service::json::Json;
 use service::keys::Keys;
 use service::models::Models;
 use service::talk::{serve, Limits};
+use service::voice::Voice;
+use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
 
@@ -89,7 +91,9 @@ fn run(mut words: Vec<String>) -> Result<(), String> {
 }
 
 fn own_model(mut words: Vec<String>, program: Option<Vec<String>>) -> Result<(), String> {
-    let models = Models::at(option(&mut words, "--models")?.ok_or("Name the file of the models with --models")?);
+    let file = PathBuf::from(option(&mut words, "--models")?.ok_or("Name the file of the models with --models")?);
+    let voice = Voice::at(file.with_file_name("voice"));
+    let models = Models::at(file);
     if words[0] == "talk" {
         let mut number = |name: &str| option(&mut words, name);
         let wrong = |text: String| format!("{text} is no number");
@@ -110,7 +114,7 @@ fn own_model(mut words: Vec<String>, program: Option<Vec<String>>) -> Result<(),
         };
         let program = program.filter(|all| !all.is_empty()).ok_or("Name the program of the tools after --")?;
         let behind = Behind::new(program);
-        serve(&models, &behind, limits, may_act, std::io::stdin().lock(), std::io::stdout());
+        serve(&models, &behind, &voice, limits, may_act, std::io::stdin().lock(), std::io::stdout());
         return Ok(());
     }
     let mut asked = Json::object([]);
