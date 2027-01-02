@@ -41,13 +41,14 @@ test(
       (s) => s === 'done',
     );
     const c1 = await browser.open('chrome://c1/#Trace');
+    // The three values, without calls, the objects they were read from and what this test asks the page
     await c1(
-      "document.getElementById('find').value = 'kind:take'; document.getElementById('find').oninput({ target: document.getElementById('find') })",
+      "document.getElementById('find').value = 'kind:take op:get src:s.js -value:object'; document.getElementById('find').oninput({ target: document.getElementById('find') })",
     );
     await until(
-      'all readings',
-      () => c1(seen),
-      (s) => /language[^]*hardwareConcurrency[^]*Screen\.width/.test(s),
+      'all readings and nothing else',
+      () => c1("[...document.querySelectorAll('#view .row')].map((r) => r.innerText).join(' ')"),
+      (s) => /language[^]*hardwareConcurrency[^]*width/.test(s) && !/object/.test(s),
     );
     // Nobody knows how long the page took to load, so the places on the strip come from the times of the readings.
     const [first, middle, last] = await c1(
