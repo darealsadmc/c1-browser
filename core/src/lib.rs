@@ -13,6 +13,7 @@ pub mod ir;
 pub mod lifted;
 pub mod loops;
 pub mod opened;
+pub mod recording;
 pub mod regexp;
 pub mod same_bytes;
 pub mod source;

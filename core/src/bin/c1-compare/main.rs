@@ -34,6 +34,7 @@ mod number_texts;
 mod one_name;
 mod pops;
 mod puts;
+mod records;
 mod same_code;
 mod searches;
 mod settled;
@@ -722,11 +723,12 @@ fn main() -> ExitCode {
         "trees" => trees::told_all,
         "trial" => trial::told_all,
         "made-up" => made_up::told_all,
+        "records" => records::told,
         _ => {
             eprintln!(
                 "c1-compare formulas|flow|frames|in-source|loops|view|put|around|before|calls|\
                  same-handlers|cutting|keys|states|lift|in-text|one-name|regexp|algorithms|pops|\
-                 lines|functions|same-code|settled|taint|scopes|trees|trial|made-up|number-texts FILE"
+                 lines|functions|same-code|settled|taint|scopes|trees|trial|made-up|number-texts|records FILE"
             );
             return ExitCode::FAILURE;
         }
