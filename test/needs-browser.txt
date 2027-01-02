@@ -21,6 +21,7 @@ crash.test.js
 ends-when-sent-browser.test.js
 engine-api.test.js
 engine-bytes.test.js
+engine-console.test.js
 engine-counts.test.js
 engine-extract.test.js
 engine-follow.test.js

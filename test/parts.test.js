@@ -68,7 +68,9 @@ test('every file that opens our browser is in the list, also when a file it uses
     const used = [
       ...text.matchAll(/^(?:import|export|\}) .*from '\.\/([\w.-]+\.js)'|^import '\.\/([\w.-]+\.js)'/gm),
     ].map(([, file, alone]) => file ?? alone);
-    known.set(name, used.some(opens)); // prettier-ignore
+    // Or it starts our build itself: a file that only wants to know whether one is there does not open it
+    const starts = /^const skip = .*testBuild\(\)/m.test(text) && /\blaunch\(/.test(text);
+    known.set(name, starts || used.some(opens)); // prettier-ignore
     return known.get(name);
   };
   const names = fs.readdirSync(folder).filter((name) => name.endsWith('.test.js') && opens(name));
