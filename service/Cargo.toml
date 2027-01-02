@@ -5,9 +5,13 @@ edition = "2021"
 license = "MPL-2.0"
 publish = false
 
-# One library for SQLite and one for HTTPS (not needed on Windows), and no other without a decision in PLAN.md.
+# One library for SQLite, one for HTTPS and one for each packing that the core does not know, and no other without a
+# decision in PLAN.md. NOTICE names their licences.
 [dependencies]
 c1-core = { path = "../core" }
+brotli-decompressor = { version = "=6.4.3", default-features = false, features = ["std"] }
+rusqlite = { version = "=0.44.0", default-features = false, features = ["bundled"] }
+ruzstd = { version = "=0.9.1", default-features = false, features = ["std", "hash"] }
 
 [lib]
 path = "src/lib.rs"

@@ -12,6 +12,7 @@ pub mod openai;
 pub mod points;
 pub mod sound;
 pub mod talk;
+pub mod unpack;
 pub mod vault;
 pub mod voice;
 pub mod web;

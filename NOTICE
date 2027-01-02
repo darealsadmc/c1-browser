@@ -1,0 +1,56 @@
+The service for agents (`agent-service`, the folder service/) holds these libraries from crates.io. Everything else in
+this repository is under the Mozilla Public License 2.0, see LICENSE. test/notice.test.js compares this list with
+service/Cargo.lock.
+
+| Library | Version | For | Licence | Copyright |
+|---|---|---|---|---|
+| brotli-decompressor | 6.4.3 | answers packed with br | BSD-3-Clause | (c) 2016 Dropbox, Inc. |
+| alloc-no-stdlib | 3.0.0 | used by brotli-decompressor | BSD-3-Clause | (c) 2016 Dropbox, Inc. |
+| alloc-stdlib | 0.3.0 | used by brotli-decompressor | BSD-3-Clause | (c) 2016 Dropbox, Inc. |
+| ruzstd | 0.9.1 | answers packed with zstd | MIT | (c) 2019 Moritz Borcherding |
+| twox-hash | 2.1.5 | used by ruzstd | MIT | (c) 2015 Jake Goulding |
+| rusqlite | 0.44.0 | saved sessions | MIT | (c) 2014 The rusqlite developers |
+| libsqlite3-sys | 0.41.0 | used by rusqlite; holds SQLite 3.55.0, which is in the public domain | MIT | (c) 2014 The rusqlite developers |
+| bitflags | 2.13.4 | used by rusqlite | MIT | (c) 2014 The Rust Project Developers |
+| fallible-iterator | 0.3.0 | used by rusqlite | MIT | (c) 2015 The rust-openssl-verify Developers |
+| fallible-streaming-iterator | 0.1.9 | used by rusqlite | MIT | (c) 2016 The fallible-streaming-iterator Developers |
+| smallvec | 1.16.8 | used by rusqlite | MIT | (c) 2018 The Servo Project Developers |
+
+Needed only to build it, and not in the program: cc, find-msvc-tools, pkg-config, shlex, vcpkg.
+
+MIT License
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the Software without restriction, including without limitation the
+rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit
+persons to whom the Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the
+Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE
+WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
+COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR
+OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+BSD 3-Clause License
+
+Redistribution and use in source and binary forms, with or without modification, are permitted provided that the
+following conditions are met:
+
+1. Redistributions of source code must retain the above copyright notice, this list of conditions and the following
+disclaimer.
+
+2. Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following
+disclaimer in the documentation and/or other materials provided with the distribution.
+
+3. Neither the name of the copyright holder nor the names of its contributors may be used to endorse or promote
+products derived from this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES,
+INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY,
+WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
