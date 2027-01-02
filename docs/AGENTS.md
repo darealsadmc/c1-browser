@@ -470,7 +470,8 @@ and `{"listen":"drop"}` without. These come out:
 **Speech** becomes text on this computer. [TinyASR](https://github.com/dkaraush/tinyasr) writes along while you speak, in 76 languages and ways of
 writing them. It is part of the program `speech/`, which runs only while you speak and needs about 100 MB of memory. The model of the chosen language,
 32 to 42 MB, is fetched once, when you agree, and is used only if its SHA-256 is right. It lies in `voice` of the store. The sound stays in memory and is
-gone afterwards. In English, words of this field such as "opcode" or "Turnstile" are expected.
+gone afterwards. In English, words of this field such as "opcode" or "Turnstile" are expected. Build it once with `cargo build --release` in `speech/`,
+which puts `speech.exe` beside the service.
 
 Commands that only read run side by side. A call that was cut off, is no JSON or names a command that is not allowed never runs. Tested with a
 made-up provider in both formats; a conversation with a real model has not been tried yet.

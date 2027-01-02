@@ -50,7 +50,7 @@ jobs:
             command: cargo build --release --locked -p c1-core-wasm --target wasm32-unknown-unknown
             files: core/target/wasm32-unknown-unknown/release/*.wasm
           - what: service
-            command: cd ../service && cargo build --release --locked
+            command: cd ../service && cargo build --release --locked && cd ../speech && cargo build --release --locked
             files: service/target/release/*.exe
     steps:
       - uses: actions/checkout@v7
@@ -63,7 +63,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: ${{ matrix.files }}
-          key: ${{ matrix.what }}-${{ steps.rust.outputs.version }}-${{ hashFiles('core/**', 'schema/**', 'service/**') }}
+          key: ${{ matrix.what }}-${{ steps.rust.outputs.version }}-${{ hashFiles('core/**', 'schema/**', 'service/**', 'speech/**') }}
       - if: steps.built.outputs.cache-hit != 'true'
         run: |
           rustup target add wasm32-unknown-unknown
