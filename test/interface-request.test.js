@@ -219,3 +219,33 @@ test('in a narrow window the page scrolls and the body does not', { skip, timeou
     (s) => /"n": 21\d/.test(s),
   );
 });
+
+test('a question without an answer says why in its place', { skip, timeout: 60000 }, async (t) => {
+  const home = await serve(t, SITE);
+  const browser = await start(t, { args: ['--window-size=1400,900'] });
+  await browser.open(`${home}/`);
+  const c1 = await browser.open('chrome://c1/#Network');
+  await until(
+    'the request',
+    () => c1("document.getElementById('view').innerText"),
+    (s) => s?.includes('collect'),
+  );
+  // These two come back as if the worker could not answer them.
+  await c1(`(() => { const send = Worker.prototype.postMessage;
+    Worker.prototype.postMessage = function (q, ...more) {
+      if (!['flows', 'why'].includes(q?.ask)) return send.call(this, q, ...more);
+      setTimeout(() => this.dispatchEvent(new MessageEvent('message', { data: { to: q.to, answer: { error: 'no ' + q.ask } } })));
+    }; })()`);
+  await c1("[...document.querySelectorAll('.row[data-id]')].find(r => r.innerText.includes('collect')).click()");
+  for (const [name, said] of [
+    ['Values', 'no flows'],
+    ['Caller', 'no why'],
+  ]) {
+    await c1(`[...document.querySelectorAll('.own button')].find((b) => b.textContent.startsWith('${name}')).click()`);
+    await until(
+      name,
+      () => c1("document.querySelector('.third')?.innerText"),
+      (s) => s?.includes(said),
+    );
+  }
+});

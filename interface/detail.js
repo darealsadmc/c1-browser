@@ -75,6 +75,9 @@ const facts = (item, start) => ({
 
 export const section = (title, ...children) => [el('h3', {}, title), ...children.filter(Boolean)];
 
+// Why there is no answer. Without it an empty section looks as if nothing had been found.
+const fault = (why) => el('p', { class: 'soft' }, why);
+
 function chainOf({ why, stack }, showCode) {
   const steps = why?.length ? why : (stack ?? []).map((who) => ({ what: '', who }));
   return el(
@@ -415,7 +418,11 @@ async function showFamily(box, copies, { items, app, ask }) {
   box.replaceChildren(...show());
   if (ids.length < 2) return;
   const found = await ask({ ask: 'differences', ids: ids.slice(0, TEXTS) });
-  if (found.error || !box.isConnected) return;
+  if (!box.isConnected) return;
+  if (found.error) {
+    box.replaceChildren(...show(), fault(found.error));
+    return;
+  }
   // Values say more than names that were made up anew.
   const telling = found.rows.toSorted((a, b) => (a.kind === KIND.name) - (b.kind === KIND.name));
   const ends = [ids[0], ids.slice(0, TEXTS).at(-1)];
@@ -525,7 +532,10 @@ export function scriptDetail(box, id, { items, app, ask, choose, close }) {
   const text = app.small({ script: id });
   source.replaceChildren(...(text.length ? section('Source', ...text) : []));
   ask({ ask: 'script', id }).then((s) => {
-    if (s.error) return;
+    if (s.error) {
+      meta.replaceChildren(fault(s.error));
+      return;
+    }
     meta.replaceChildren(
       pairs({
         url: s.url,
@@ -605,6 +615,10 @@ export function detail(box, item, { app, ask, choose, item: byId, close }) {
   box.scrollTop = 0;
   if (item.who?.script !== undefined) showCode(item.who);
   ask({ ask: 'why', id: item.id }).then((w) => {
+    if (w.error) {
+      chain.replaceChildren(fault(w.error));
+      return;
+    }
     chain.replaceChildren(...section(w.why?.length ? 'Cause' : 'Stack', chainOf(w, showCode)));
     if (!item.who && w.stack?.[0]?.script !== undefined) showCode(w.stack[0]);
   });
@@ -623,7 +637,10 @@ export function detail(box, item, { app, ask, choose, item: byId, close }) {
   if (item.kind === 'console') showLogged(went, item, { app, ask, section });
   if (['run', 'pause', 'wasm', 'crash', 'console'].includes(item.kind)) return;
   ask({ ask: 'flows', id: item.id }).then((f) => {
-    if (f.error) return;
+    if (f.error) {
+      went.replaceChildren(fault(f.error));
+      return;
+    }
     const found = flows(f, { item: byId, choose });
     went.replaceChildren(
       ...(found.length || !isSend ? found : [el('p', { class: 'soft' }, 'No value of a browser API recognised in it')]),
