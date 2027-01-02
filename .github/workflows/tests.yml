@@ -2,7 +2,7 @@ name: tests
 
 on:
   push:
-    branches: [stage, main, work/ci]
+    branches: [stage, main]
   pull_request:
 
 permissions:
