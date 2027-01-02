@@ -52,7 +52,7 @@ button.note:hover { color: var(--ink); border-color: var(--axis); }
 .code-find { height: 22px; font: var(--code); }
 .code-script { height: 22px; }
 .code-bar button:disabled { color: var(--axis); }
-.code-small { display: flex; height: min(calc(var(--lines, 20) * 18px + 18px), 380px, 50vh); border: 1px solid var(--rule); border-radius: 4px; overflow: hidden; }
+.code-small { display: flex; height: min(calc(var(--lines, 20) * 18px + 18px), max(380px, 55vh), 80vh); border: 1px solid var(--rule); border-radius: 4px; overflow: hidden; }
 #detail .code-small .note { max-width: 200px; }
 
 @media (max-width: 899px) {

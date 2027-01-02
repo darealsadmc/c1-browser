@@ -3,6 +3,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { serve, skip, start, until } from './c1-page.js';
+import { openRecording, the } from './hands.js';
+import { Site } from './shop.js';
 
 const CODE =
   'function wide(){return screen.width}function idle(a){if(a){return a+1}return"never"}' +
@@ -100,3 +102,38 @@ test('the first line of the code stays where it was drawn', { skip, timeout: 600
   await new Promise((ok) => setTimeout(ok, 500));
   assert.equal((await c1('seen')).length, 1, JSON.stringify(await c1('seen')));
 });
+
+test(
+  'the code box in the details is full, also when it began below the window',
+  { skip, timeout: 60000 },
+  async (t) => {
+    const site = new Site();
+    const source = Array.from({ length: 200 }, (_, n) => `function step${n + 1}() { return ${n + 1}; }`).join('\n');
+    const at = site.script('https://shop.example/app.js', source);
+    site.read(at(120), 'Screen', 'width', 1280, { kind: 'number' });
+    const { c1, click } = await openRecording(t, site.end(), 'Execution', { size: [1400, 420] });
+    await click(the('#view .row[data-type=step]'));
+    const box = `document.querySelector('#detail .code-small')`;
+    // What a person sees of the lines: each that reaches into the box, by its text.
+    const seen = () =>
+      c1(`(() => {
+      const around = ${box}?.getBoundingClientRect();
+      if (!around) return null;
+      const lines = [...${box}.querySelectorAll('.line')].filter((l) => {
+        const r = l.getBoundingClientRect();
+        return r.bottom > around.top + 1 && r.top < around.bottom - 1;
+      });
+      const chosen = lines.find((l) => l.ariaSelected === 'true');
+      return { room: Math.floor(around.height / 18), n: lines.length, chosen: chosen?.querySelector('.text').textContent };
+    })()`);
+    const first = await until('the box', seen, (s) => s?.chosen);
+    assert.match(first.chosen, /step120\b/);
+    assert.ok(first.room > 8 && first.n >= first.room - 1, `${first.n} lines in a box for ${first.room}`);
+    // It is the same after the details are scrolled to it, and the rest of the script is there to scroll to.
+    await c1(`${box}.scrollIntoView({ block: 'end' })`);
+    const then = await seen();
+    assert.ok(then.n >= then.room - 1, `${then.n} lines in a box for ${then.room}`);
+    await c1(`${box}.querySelector('.code-scroll').scrollTop = 0`);
+    await until('the beginning', () => c1(`${box}.innerText`), (s) => /step1\(\)/.test(s)); // prettier-ignore
+  },
+);

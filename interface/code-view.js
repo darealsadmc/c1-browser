@@ -182,9 +182,11 @@ export class CodeView {
   #fill() {
     if (!this.#doc || !this.scroller.isConnected) return;
     const { scrollTop, clientHeight } = this.scroller;
+    // Only what can be higher than the window leaves out what is beyond its edges. A small box below the edge would
+    // stay empty when it is scrolled to, because nothing draws it again.
     const { top } = this.scroller.getBoundingClientRect();
-    const above = Math.max(0, -top);
-    const high = Math.max(0, Math.min(clientHeight, innerHeight - top) - above);
+    const above = this.#on.isInPage ? Math.max(0, -top) : 0;
+    const high = this.#on.isInPage ? Math.max(0, Math.min(clientHeight, innerHeight - top) - above) : clientHeight;
     const first = Math.max(0, Math.floor((scrollTop + above) / ROW) - 4);
     const rows = this.#rows;
     const to = Math.min(rows.length, first + Math.ceil(high / ROW) + 8);
