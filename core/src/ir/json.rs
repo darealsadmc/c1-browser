@@ -1,7 +1,10 @@
 //! JSON as RFC 8259 has it, for files that can come from anywhere: how deep is asked before anything grows.
 
+use std::collections::HashSet;
 use std::fmt;
 
+/// Up to this many names of an object are compared one by one
+const FEW: usize = 16;
 /// How deep lists and objects may lie in one another
 const DEEPEST: usize = 64;
 
@@ -14,10 +17,12 @@ impl Text {
     }
     /// Its letters as JavaScript counts them
     pub fn units(&self) -> Vec<u16> {
-        self.letters().flat_map(|letter| match char::from_u32(letter) {
-            Some(c) => c.encode_utf16(&mut [0; 2]).to_vec(),
-            None => vec![letter as u16], // Half a pair
-        }).collect()
+        self.letters()
+            .flat_map(|letter| match char::from_u32(letter) {
+                Some(c) => c.encode_utf16(&mut [0; 2]).to_vec(),
+                None => vec![letter as u16], // Half a pair
+            })
+            .collect()
     }
     fn letters(&self) -> impl Iterator<Item = u32> + '_ {
         let mut at = 0;
@@ -116,6 +121,7 @@ struct Reader<'a> {
     deepest: usize,
     bytes: &'a [u8],
     at: usize,
+    left_out: &'a [&'a str],
 }
 type Read<T> = Result<T, String>;
 
@@ -124,7 +130,11 @@ pub fn read(text: &str) -> Read<Json> {
 }
 /// Where lists lie `deepest` in one another. Each needs a part of the stack, see `crate::deep`.
 pub fn read_to(text: &str, deepest: usize) -> Read<Json> {
-    let mut reader = Reader { deepest, bytes: text.as_bytes(), at: 0 };
+    read_without(text, deepest, &[])
+}
+/// The same without these fields of the outermost object. Of them only the brackets and quotes are looked at.
+pub fn read_without(text: &str, deepest: usize, left_out: &[&str]) -> Read<Json> {
+    let mut reader = Reader { deepest, bytes: text.as_bytes(), at: 0, left_out };
     let value = reader.value(0)?;
     reader.space();
     if reader.at < reader.bytes.len() {
@@ -199,7 +209,7 @@ impl Reader<'_> {
     }
     fn object(&mut self, depth: usize) -> Read<Json> {
         let mut fields: Vec<(String, Json)> = Vec::new();
-        let mut names = std::collections::HashSet::new();
+        let mut names = HashSet::new(); // Only for many, because one of a few is found sooner without
         if !self.is_empty(b'}') {
             loop {
                 self.space();
@@ -210,20 +220,52 @@ impl Reader<'_> {
                 let Some(name) = name.as_str().map(str::to_owned) else {
                     return self.wrong("a name is no text");
                 };
-                if !names.insert(name.clone()) {
+                if fields.len() == FEW && names.is_empty() {
+                    names = fields.iter().map(|(name, _)| name.clone()).collect();
+                }
+                let is_new = match names.is_empty() {
+                    true => fields.iter().all(|(one, _)| *one != name),
+                    false => names.insert(name.clone()),
+                };
+                if !is_new {
                     return self.wrong("a name is there twice");
                 }
                 self.space();
                 if !self.takes(":") {
                     return self.wrong("a colon is missing");
                 }
-                fields.push((name, self.value(depth + 1)?));
+                if depth == 0 && self.left_out.contains(&name.as_str()) {
+                    self.skip()?;
+                } else {
+                    fields.push((name, self.value(depth + 1)?));
+                }
                 if !self.goes_on(b'}')? {
                     break;
                 }
             }
         }
         Ok(Json::Object(fields))
+    }
+    /// To the end of a value, whatever is in it
+    fn skip(&mut self) -> Read<()> {
+        let mut open = 0usize;
+        while let Some(byte) = self.bytes.get(self.at) {
+            match byte {
+                b'"' => {
+                    self.at += 1;
+                    while !matches!(self.next(), b'"' | 0) {
+                        self.at += if self.next() == b'\\' { 2 } else { 1 };
+                    }
+                }
+                b'[' | b'{' => open += 1,
+                b',' | b']' | b'}' if open == 0 => return Ok(()),
+                b']' | b'}' => open -= 1,
+                _ => {}
+            }
+            self.at += 1;
+        }
+        self.at = self.bytes.len();
+        self.wrong("a value does not end")
     }
     fn number(&mut self) -> Read<Json> {
         let from = self.at;
@@ -266,9 +308,11 @@ impl Reader<'_> {
                     out.put(unit);
                 }
                 0..=31 => return self.wrong("a text does not end, or has a control character"),
-                byte => {
-                    out.0.push(byte); // The file is UTF-8 already
-                    self.at += 1;
+                _ => {
+                    let rest = &self.bytes[self.at..];
+                    let end = rest.iter().position(|byte| matches!(byte, b'"' | b'\\' | 0..=31)).unwrap_or(rest.len());
+                    out.0.extend_from_slice(&rest[..end]); // The file is UTF-8 already
+                    self.at += end;
                 }
             }
         }
@@ -300,6 +344,32 @@ impl Reader<'_> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn fields_that_nobody_wants_are_left_out() {
+        let without = |text: &str| read_without(text, 9, &["why"]);
+        for why in ["1", "null", r#""a\"}],""#, r#"[1,{"b":"]}\\"},[]]"#, "{}", r#" {"why":[2]} "#] {
+            let of = |why: &str| format!(r#"{{"a":{{"why":1}},{why}"c":[3]}}"#);
+            let one = without(&of(&format!(r#""why":{why},"#))).unwrap();
+            assert_eq!(one, read(&of("")).unwrap(), "{why}");
+            assert_eq!(without(&format!(r#"{{"why":{why}}}"#)).unwrap(), Json::Object(Vec::new()));
+        }
+        for text in [r#"{"why":"#, r#"{"why":[1}"#, r#"{"why":"a\"#, r#"{"why":"a"#, r#"{"why":[[1]"#, r#"{"why":1]"#] {
+            assert!(without(text).is_err(), "{text}");
+        }
+    }
+    #[test]
+    fn a_name_twice_is_refused_among_few_and_many() {
+        for count in [1, 15, 16, 17, 40] {
+            let names = |last: usize| {
+                let all: Vec<String> = (0..count).chain([last]).map(|n| format!(r#""n{n}":{n}"#)).collect();
+                read(&format!("{{{}}}", all.join(",")))
+            };
+            assert_eq!(names(count).unwrap().fields().len(), count + 1);
+            for twice in [0, count - 1] {
+                assert!(names(twice).is_err(), "{twice} of {count}");
+            }
+        }
+    }
     #[test]
     fn what_is_json_is_read() {
         let one = read(r#" {"a": [1, -0.5e2, true, null], "b": {"c": "x\n\u00e9é"}} "#).unwrap();

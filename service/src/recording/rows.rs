@@ -215,7 +215,9 @@ impl Row {
     }
     /// As the program that saved the session wrote it, or what is wrong with it
     pub fn saved(event: i64, data: &str) -> Result<Row, String> {
-        let all = Saved(json::read_to(data, DEEPEST).map_err(|why| format!("event {event}: {why}"))?);
+        // The ways to an event are most of what is saved of it, and no question here asks for them.
+        let all = json::read_without(data, DEEPEST, &["why", "stack", "raw"]);
+        let all = Saved(all.map_err(|why| format!("event {event}: {why}"))?);
         let wrong = |field: &str| format!("event {event} has no {field}");
         let need = |field: &str| all.text(field).ok_or_else(|| wrong(field));
         let count = |field: &str| all.number(field);
