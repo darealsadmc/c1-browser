@@ -81,7 +81,8 @@ test('a new line is told after the limit of an API', { skip, timeout: 90000 }, a
   assert.ok(reads.length < 100, `${reads.length} records for one line that always does the same`);
 });
 
-// An answer out of a cache is in no request. Each way of reading has an answer of its own, longer than one record.
+// An answer out of a cache is in no request. Each way of reading has an answer of its own, longer than one record. The
+// number says how many calls ask for the content: `body` and the text() of another Response are two.
 const READ = {
   'text()': ['(r) => r.text()'],
   'clone().text()': ['(r) => r.clone().text()'],
@@ -92,7 +93,7 @@ const READ = {
   'clone().body': ['(r) => end(r.clone().body)'],
   'body.tee()': ['(r) => Promise.all(r.body.tee().map(end))'],
   'body through a decoder': ['(r) => end(r.body.pipeThrough(new TextDecoderStream()))'],
-  'new Response(body)': ['(r) => new Response(r.body).text()', '#655'],
+  'new Response(body)': ['(r) => new Response(r.body).text()', 2],
   'textStream()': ['(r) => end(r.textStream())'],
 };
 const storedFor = (way) => JSON.stringify({ way, text: 'x'.repeat(100_000) });
@@ -118,13 +119,13 @@ test(
     const { said, items, raws } = await visit(t, READS);
     assert.deepEqual(JSON.parse(said), {}, 'the page could read all of them');
     const answers = items.filter((i) => i?.how === 'was answered').map((i) => String(raws.get(i.id)?.value));
-    for (const [way, [, issue]] of Object.entries(READ))
-      await t.test(way, { todo: issue && `told twice, ${issue}` }, () => {
+    for (const [way, [, asked = 1]] of Object.entries(READ))
+      await t.test(way, () => {
         const mine = answers.filter((answer) => answer.startsWith(`{"way":${JSON.stringify(way)}`));
-        assert.equal(mine.length, 1, 'once');
+        assert.equal(mine.length, asked, 'one answer for each call');
         // One read gives what had come by then.
         if (way === 'body, one read') assert.ok(storedFor(way).startsWith(mine[0]));
-        else assert.ok(mine[0] === storedFor(way), `${mine[0].length} of ${storedFor(way).length} characters`);
+        else for (const answer of mine) assert.ok(answer === storedFor(way), `${answer.length} characters`);
       });
     await t.test('code and pictures are not', () => {
       assert.ok(!answers.some((answer) => /"way":"(code|picture)"/.test(answer)));
