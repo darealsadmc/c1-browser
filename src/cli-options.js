@@ -98,6 +98,7 @@ export const VERBS = {
   compare_code: 2,
   confirm: 1,
   connect: 0,
+  console: 1,
   deobfuscate: 1,
   diff: 1,
   disconnect: 0,

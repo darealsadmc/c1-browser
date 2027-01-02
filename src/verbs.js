@@ -336,9 +336,9 @@ export function harness(store, { mask, typed = false, structure = false, anySite
         recording: RECORDING,
         kind: {
           type: 'string',
-          enum: ['run', 'take', 'send', 'store', 'message', 'wasm', 'pause', 'crash', 'agent'],
+          enum: ['run', 'take', 'send', 'store', 'message', 'wasm', 'console', 'pause', 'crash', 'agent'],
           description:
-            'agent (what an agent did), run, take, send (to a server), store, message (between windows, frames and workers), wasm (calls between JavaScript and WASM), or pause (the page was asked to stop there; only in recordings that are not saved)',
+            'agent (what an agent did), run, take, send (to a server), store, message (between windows, frames and workers), wasm (calls between JavaScript and WASM), console (what the page wrote there, and errors nobody caught), or pause (the page was asked to stop there; only in recordings that are not saved)',
         },
         text: { ...str('Text in the event, its script or its address'), minLength: 1 },
         page: int('Page number from overview'),

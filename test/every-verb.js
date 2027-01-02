@@ -52,6 +52,7 @@ export const FROM_FILES = {
   news: () => [{ recording: 'live', since: 0, limit: 200 }],
   follow: (x) => [{ recording: x.file }, ...x.events.map((event) => ({ recording: x.file, event }))],
   find: (x) => ['ada', 'sid', 'password', 'for the frame', ...x.guesses].map((text) => ({ recording: x.file, text })),
+  console: (x) => [{ recording: x.file, limit: 500 }, ...x.guesses.map((text) => ({ recording: x.file, text }))],
   blind_spots: (x) => [{ recording: x.file }, { recording: String(x.id), page: 1 }],
   ask: (x) => [
     ...x.guesses.map((text) => ({ recording: x.file, question: 'first', text })),

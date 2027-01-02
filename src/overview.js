@@ -52,8 +52,20 @@ function readingsOf(byName) {
   return both(top(lines, 12), [...shown.map((r) => r.told), ...(rest ? [rest] : [])]);
 }
 
+const calledIt = (i) => (['uncaught', 'rejected'].includes(i.name) ? DEED[i.name] : `console.${i.name}`);
+const DEED = { uncaught: 'an error nobody caught', rejected: 'a rejection nobody took care of' };
+function wrote(i) {
+  if (i.left) return i.value;
+  const after = [
+    i.count > 1 && `${i.count} times`,
+    i.isPrevented && 'kept quiet by the page',
+    i.isHandled && 'handled later',
+  ];
+  return [`${calledIt(i)}: ${i.value}`, ...after.filter(Boolean)].join(', ');
+}
 export function said(i) {
   if (i.kind === 'wasm') return saidOf(i);
+  if (i.kind === 'console') return wrote(i);
   if (i.kind === 'agent') return `an agent ${i.name}${i.value ? `: ${i.value}` : ''}`;
   if (i.kind === 'pause')
     return `${i.over ? 'stood' : 'stands'} still at ${i.name}, because somebody asked for it (process ${i.pid})`;
@@ -102,8 +114,20 @@ const aboutWasm = (i) => ({
     ...(i.memory && { memory: i.memory }),
   }),
 });
+/** One line of the console for an agent. */
+export const aboutLine = (i) => ({
+  did: calledIt(i),
+  level: i.level,
+  ...(i.left && { left_out: i.left, left_out_are: 'lines that came too fast, which were only counted' }),
+  ...(i.count > 1 && { count: i.count }),
+  ...(i.indent && { depth: i.indent }),
+  ...(i.isPrevented && { note: 'A listener of the page kept it out of the console' }),
+  ...(i.isHandled && { handled: true }),
+  ...(!i.left && { data: fromPage('value', { value: i.value }) }),
+});
 const about = (i) => {
   if (i.kind === 'wasm') return aboutWasm(i);
+  if (i.kind === 'console') return aboutLine(i);
   if (i.kind === 'agent')
     return {
       did: `an agent ${i.name}`,

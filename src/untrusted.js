@@ -122,7 +122,7 @@ const OURS = {
   means: /^/,
   evidence: /^/,
   expect: words('changes same contains lacks'),
-  level: /^(off|structure|read|ask|act)$/,
+  level: /^(off|structure|read|ask|act|error|warn|info|log|debug|gap)$/,
   recipe: /^[a-z-]{3,20}$/,
   row: /^(reads|host|script)$/,
   // Of what a page was told about the computer.

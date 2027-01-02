@@ -11,6 +11,7 @@ import { launch } from './browser.js';
 import { Activity, CATEGORIES } from './activity.js';
 import { Ahead } from './ahead.js';
 import { DebuggerPlaces } from './debugger-places.js';
+import { laterOf } from './console-lines.js';
 import { EngineItems } from './engine.js';
 import { NO_ASKER, NOBODY_KNOWN, RealmPlaces, sitesOf } from './hidden-places.js';
 import { NETWORK, networkRecorder } from './network.js';
@@ -486,6 +487,7 @@ async function watched(
         )
       : null,
     unexplained = new Map();
+  const lines = new Map(); // Of the console, by their records
   let readTo = 0;
   if (engine)
     engine.seen = (r) => {
@@ -513,6 +515,10 @@ async function watched(
       ...[...ahead.take(stopped || performance.now() - grew > SILENT)].flatMap((records) => engine.feed(records)),
       ...(stopped ? engine.rest() : []),
     ]) {
+      if (i.kind === 'later' && i.line) {
+        const line = lines.get(String(i.of));
+        if (line) change(line, laterOf(i.line, line.at));
+      }
       if (i.kind === 'count' || i.kind === 'later') continue;
       const { frame, time } = i;
       if (i.kind === 'request') {
@@ -549,6 +555,7 @@ async function watched(
         pid: i.mark[0],
         ...engine.told(i),
       });
+      if (i.kind === 'console') lines.set(String(i.mark), item);
       ranIn(item, i, item.page);
       doubt(item, i);
     }

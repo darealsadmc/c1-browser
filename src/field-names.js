@@ -115,6 +115,7 @@ counts
 cut
 cut_off
 data
+debug
 decided_by_inputs
 decisions
 decoded
@@ -178,6 +179,7 @@ from
 function
 function_at
 functions
+gap
 gaps
 gave
 given_to
@@ -192,6 +194,7 @@ handed
 handed_back
 handed_out_instead
 handed_over
+handled
 handler_made
 handlers
 height
@@ -220,6 +223,7 @@ in_no_session_are
 in_place
 in_plain
 in_the_name
+info
 initiator
 inputs
 instance
@@ -251,6 +255,7 @@ length
 lengths
 letters
 level
+levels
 libraries
 like
 limit
@@ -259,6 +264,7 @@ lines
 listens
 live
 loaded
+log
 longest
 looked_at
 looked_for
@@ -537,6 +543,7 @@ visible_text
 visit
 visits
 vm
+warn
 was
 was_right_in
 wasm

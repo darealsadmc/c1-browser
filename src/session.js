@@ -7,6 +7,7 @@ import { Buffer } from './platform.js';
 import { deedOf } from './deeds.js';
 import { howItEnded } from './endings.js';
 import { Ahead } from './ahead.js';
+import { laterOf } from './console-lines.js';
 import { EngineItems } from './engine.js';
 import { Flows } from './flows.js';
 import { markOf } from './leave-out.js';
@@ -746,7 +747,7 @@ export class Session {
     this.#veil(item, i.sender?.home); // What a hidden frame said is told nowhere
     this.#keepRaw(item.id, i.raw);
     this.#doubt(item, i);
-    if (i.kind === 'take' && i.count) this.#keepCall(item, i.mark);
+    if ((i.kind === 'take' && i.count) || i.kind === 'console') this.#keepCall(item, i.mark);
   }
   #keepCall(item, [process, stream, sequence]) {
     const thread = `${process}:${stream}`;
@@ -773,9 +774,10 @@ export class Session {
   }
 
   // The line of an event did the same again and nothing was written each time: `again` is how often, until when.
-  #later({ of: [process, stream, sequence], n, time }) {
+  #later({ of: [process, stream, sequence], n, time, line }) {
     const item = this.#calls.get(`${process}:${stream}`)?.get(sequence);
-    if (item) this.#change(item, { again: { n: (item.again?.n ?? 0) + n, until: this.#at(time) } });
+    if (item && line) this.#change(item, laterOf(line, item.at));
+    else if (item) this.#change(item, { again: { n: (item.again?.n ?? 0) + n, until: this.#at(time) } });
   }
 
   // The oldest values go first, like bodies.

@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { Buffer } from './platform.js';
+import { textsIn } from './console-lines.js';
 import { isKnownWord } from './own-words.js';
 import { EMPTY, MAGIC, recordBytes } from './record-writer.js';
 import { RecordingReader } from './recording.js';
@@ -45,6 +46,7 @@ const KEPT = {
   CookieOutcome: ['name', 'result', 'reason', 'request', 'process', 'url'],
   MessageSend: [...PLACE, 'edge', 'api', 'value', 'valueKind', 'type'],
   MessageReceive: [...PLACE, 'edge', 'api', 'type'],
+  Console: [...PLACE, 'type', 'name', 'edge', 'flags', 'arguments'],
   WasmCall: [...PLACE, 'type', 'module', 'api', 'name', 'value', 'valueKind', 'arguments', 'result'],
   NetworkRequest: [...NET, 'url', 'headers'],
   NetworkResponse: [...NET, 'headers'],
@@ -139,7 +141,8 @@ export class Sharer {
     const isValue = (name) => !KEPT[kind]?.includes(name) || ['value', 'arguments'].includes(name);
     for (const [name, held] of Object.entries(fields)) {
       if (!isValue(name) || name === 'source') continue;
-      const values = name === 'arguments' ? held.map(({ value }) => value) : [held];
+      const values =
+        name === 'arguments' ? held.flatMap(({ value, kind }) => [value, ...textsIn(value, kind)]) : [held];
       for (const value of values) if (typeof value === 'string' && value.length < 4096) this.#removed.add(value);
     }
   }

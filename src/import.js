@@ -3,6 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { whoSet } from './cookie-answers.js';
+import { laterOf } from './console-lines.js';
 import { EngineItems } from './engine.js';
 import { NO_ASKER, Owners, PRIVATE, RealmPlaces, SENT_IN_PRIVATE, sitesInHeaders, sitesOf } from './hidden-places.js';
 import { errorOf } from './names.js';
@@ -168,15 +169,17 @@ function imported(store, files, { label = 'recorded', url, config = {} } = {}) {
     }
     requests.push(...wire.feed([r]));
   };
+  const laters = []; // What became of lines of the console
   for (const [i, file] of files.entries()) {
     if (i) engine.nextPart();
     const fd = fs.openSync(file),
       piece = Buffer.alloc(PIECE);
     try {
       for (let n; (n = fs.readSync(fd, piece, 0, PIECE, null));)
-        items.push(
-          ...engine.feed(Buffer.from(piece.subarray(0, n))).filter((i) => i.kind !== 'count' && i.kind !== 'later'),
-        );
+        for (const i of engine.feed(Buffer.from(piece.subarray(0, n)))) {
+          if (i.kind === 'later' && i.line) laters.push(i);
+          else if (i.kind !== 'count' && i.kind !== 'later') items.push(i);
+        }
     } finally {
       fs.closeSync(fd);
     }
@@ -385,6 +388,7 @@ function imported(store, files, { label = 'recorded', url, config = {} } = {}) {
     owners.add(event, owners.of(channel));
     events.push(event);
   }
+  const lines = new Map(); // Of the console, by their records
   for (const i of items) {
     if (['request', 'peer', 'pause', 'looked'].includes(i.kind)) continue;
     const { frame, time } = i;
@@ -395,6 +399,11 @@ function imported(store, files, { label = 'recorded', url, config = {} } = {}) {
     const event = { at: wall(time), page: pageOf(frame, i.mark[0]), ...engine.told(i) };
     owners.add(event, placeAs(event, { ...i, page: event.page }), i.sender ? realms.of(i.sender.home) : []);
     events.push(event);
+    if (i.kind === 'console') lines.set(String(i.mark), event);
+  }
+  for (const { of, line } of laters) {
+    const event = lines.get(String(of));
+    if (event) Object.assign(event, laterOf(line, event.at));
   }
   events
     .sort((a, b) => a.at - b.at)

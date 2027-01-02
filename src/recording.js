@@ -64,6 +64,7 @@ export const KINDS = {
   76: 'ScriptMatch',
   77: 'Build',
   78: 'Sockets',
+  79: 'Console',
 };
 export const IDS = {
   1: 'Version',

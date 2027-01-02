@@ -1,5 +1,7 @@
 // The questions that need the whole recording and not only the saved events. Part of the harness in verbs.js.
 import { ask, QUESTIONS } from './ask.js';
+import { consoleOf } from './console-list.js';
+import { LEVELS } from './console-lines.js';
 import { executionVerbs } from './execution-verbs.js';
 import { find } from './find.js';
 import { followAll, followEvent } from './follow.js';
@@ -79,6 +81,27 @@ export function recordingVerbs(store, options) {
         limit: int('Maximum rows of each kind, default 10', 1, 200),
       },
       run: ({ recording: source, ...o }) => find(open(source), o, secret),
+    },
+    console: {
+      about:
+        'What pages, frames and workers wrote to the console, and errors and rejections nobody caught, in order of time: level, text, how often, and the line that wrote it. Objects are shown as they were then; what only code of the page could tell is named and not read. value gives one argument of a line whole, why what led to it.',
+      args: ['recording', 'level', 'text'],
+      need: ['recording'],
+      props: {
+        recording,
+        level: {
+          type: 'string',
+          enum: LEVELS,
+          description:
+            'Only this level. error also has failed asserts, uncaught errors and rejections; gap is lines that were only counted',
+        },
+        text: { ...str('Only lines with this text'), minLength: 1 },
+        script: { ...str('Only lines written by a script with this in its address'), minLength: 1 },
+        page: int('Only this page, by its number'),
+        after: int('Continue after this event', 0),
+        limit: int('Maximum lines, default 50', 1, 500),
+      },
+      run: ({ recording: source, ...o }) => consoleOf(open(source), o),
     },
     blind_spots: {
       about:

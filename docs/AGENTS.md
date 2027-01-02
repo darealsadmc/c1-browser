@@ -359,6 +359,13 @@ records can be lost. So "the site never did this" is only as good as the recordi
 
 It cannot name what the recorder does not know itself, such as reads of a list by its index before build 53. Those stand in `test/interfaces/known.js`.
 
+## What was written to the console
+
+`console` (`c1 console RECORDING [LEVEL] [--text T] [--script S]`) lists the lines of all pages, frames and workers with level, text, how often
+they came and the line of code, and the errors nobody caught. `src/console-list.js` picks them, `src/console-lines.js` writes them as
+developer tools do. The text is the site's and stands under `untrusted`. Level `gap` is lines that were only counted. `value` gives one
+argument, `why` what led to the line, and `events` has them as the kind `console`. [RECORDING.md](RECORDING.md), "Console", has what is kept.
+
 ## Talking to an agent beside the page
 
 `c1 chat` is the part of the Agent panel outside the page. It starts the Claude Code that the person has installed, once for a conversation,

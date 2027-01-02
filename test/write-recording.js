@@ -22,6 +22,11 @@ export class Recording {
     this.#ms += ms;
   }
 
+  /** The number of the last record of a thread. Later records name it. */
+  last(process = 7, stream = 1) {
+    return this.#sequences.get(`${process}:${stream}`) - 1;
+  }
+
   get bytes() {
     return Buffer.concat(this.#parts);
   }

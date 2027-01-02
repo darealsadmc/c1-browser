@@ -90,6 +90,19 @@ export class Site {
     const values = { end: args.length, arguments: [...args, ...results] };
     return this.add('WasmCall', { ...fields, name: Buffer.from(name), ...values, stack, ...more });
   }
+  /** A line of the console. `values`: plain ones, or previews as { k: … }. */
+  log(stack, name, values, more = {}) {
+    const given = values.map((value) =>
+      value && typeof value === 'object'
+        ? { value: JSON.stringify(value), kind: 'preview' }
+        : { value, kind: value === null ? 'null' : typeof value },
+    );
+    return this.add('Console', { type: 1, name, stack, total: values.length, arguments: given, ...more });
+  }
+  /** The number of the last record of the page. */
+  get last() {
+    return this.#recording.last();
+  }
   // What a browser that is still open would have written by now.
   get written() {
     return this.#recording.bytes;

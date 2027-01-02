@@ -69,6 +69,11 @@ export function gapsOf(opened) {
   if (problems.length > SHOWN) gaps.push({ what: 'recording', detail: `${problems.length - SHOWN} more problems` });
   if (dropped.values) gaps.push({ what: 'memory', detail: `${dropped.values} old values had to make room` });
   if (dropped.bodies) gaps.push({ what: 'memory', detail: `${dropped.bodies} old request bodies had to make room` });
+  const unwritten = sumOf(
+    items.filter((i) => i.kind === 'console'),
+    'left',
+  );
+  if (unwritten) gaps.push({ what: 'recording', detail: `${unwritten} lines of the console were only counted` });
   const rest = onlyCounted(items);
   if (rest)
     gaps.push({

@@ -167,8 +167,10 @@ const OP = {
   pause: () => 'break',
   crash: () => 'crash',
   agent: () => 'agent',
+  console: (i) => i.level,
 };
 export const opOf = (item) => OP[item.kind](item);
+const wrote = (i) => (['uncaught', 'rejected'].includes(i.name) ? i.name : `console.${i.name}`);
 const TARGET = {
   run: (i) => fnOf(i.who),
   take: (i) =>
@@ -182,6 +184,7 @@ const TARGET = {
   pause: (i) => i.name,
   crash: (i) => i.name,
   agent: (i) => i.name,
+  console: wrote,
 };
 export const targetOf = (item) => TARGET[item.kind](item);
 export const say = (item) => `${opOf(item)} ${targetOf(item)}`;
@@ -218,5 +221,6 @@ const RESULT = {
   pause: (i) => (i.over ? 'resumed' : 'paused'),
   crash: (i) => [i.because, i.code].filter((x) => x !== undefined).join('  '),
   agent: (i) => i.value ?? '',
+  console: valueOf,
 };
 export const resultOf = (item) => String(RESULT[item.kind](item) ?? '');

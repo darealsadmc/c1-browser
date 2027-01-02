@@ -3,6 +3,7 @@
 import { HIDDEN } from './sites.js';
 import { CookieAnswers } from './cookie-answers.js';
 import { Causes } from './cause.js';
+import { ConsoleLines } from './console-lines.js';
 import { Totals, newCalls } from './counts.js';
 import { cutOf } from './cut-values.js';
 import { LastCounts } from './last-counts.js';
@@ -143,6 +144,13 @@ const OF_BROWSER = /^(chrome(-untrusted)?|brave|devtools):/;
 // A script of a site the person has hidden: no name, address, line or function.
 const NOBODY = { url: HIDDEN, fn: '', line: 0, column: 0, isHidden: true };
 
+const wroteIt = (method) => {
+  if (method === 'uncaught') return 'an error was thrown and nobody caught it';
+  return method === 'rejected'
+    ? 'a promise was rejected and nobody took care of it'
+    : `a script called console.${method}`;
+};
+
 export class EngineItems {
   #reader;
   #bad = [];
@@ -151,6 +159,7 @@ export class EngineItems {
   #functions = new Map();
   #outside = new Map();
   #asked = new Map();
+  #console = new ConsoleLines();
   #sampled = new Set();
   #sent = new Map();
   #early = new Map();
@@ -234,18 +243,21 @@ export class EngineItems {
     if (cause) i.task = cause.join(':');
     if (deeper) i.deeper = true;
     if (i.kind === 'run') return { ...i, why };
+    if (i.kind === 'console' && i.left) return { ...i, why: [] };
     const did =
       i.kind === 'wasm'
         ? didOf(i)
-        : i.kind === 'message'
-          ? i.how === 'sent'
-            ? `a script sent a message with ${i.name}`
-            : 'a message arrived'
-          : i.kind === 'store'
-            ? `a script used ${i.api}`
-            : i.how.startsWith('was')
-              ? `${i.name} ${i.how}; a script had asked`
-              : `a script ${i.how} ${i.name}`;
+        : i.kind === 'console'
+          ? wroteIt(i.name)
+          : i.kind === 'message'
+            ? i.how === 'sent'
+              ? `a script sent a message with ${i.name}`
+              : 'a message arrived'
+            : i.kind === 'store'
+              ? `a script used ${i.api}`
+              : i.how.startsWith('was')
+                ? `${i.name} ${i.how}; a script had asked`
+                : `a script ${i.how} ${i.name}`;
     return {
       ...i,
       why: [
@@ -388,6 +400,7 @@ export class EngineItems {
         'Pause',
         'WasmCall',
         'Looked',
+        'Console',
       ].includes(r.kind)
     )
       return;
@@ -470,6 +483,14 @@ export class EngineItems {
         ...(f.reason && { before: JSON.parse(f.reason) }),
         ...where,
       });
+      return;
+    }
+    if (r.kind === 'Console') {
+      const scriptOf = (script) => this.#scripts.get(`${at}:${script}`);
+      const line = this.#console.read(f, { realm: `${at}:${r.realm}`, time: where.time, scriptOf });
+      if (!line) return;
+      if (line.of !== undefined) line.of = [r.process, r.stream, line.of];
+      out.set(`console:${where.mark}`, { ...line, ...where });
       return;
     }
     if (r.kind === 'WasmCall') {

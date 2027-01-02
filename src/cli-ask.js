@@ -33,6 +33,7 @@ const ASK = {
   ask: (rest, o) => ({ ...asking(rest), exact: o.exact, ...all(o, ['page', 'limit']) }),
   blame: ([url], o) => ({ url: new URL(url).href, ...all(o, ['runs', 'seconds', 'timeout']), headless: o.headless }),
   'blind-spots': ([recording], o) => ({ recording, ...all(o, ['page']) }),
+  console: ([recording, level], o) => ({ recording, level, ...all(o, ['text', 'script', 'page', 'after']) }),
   body: (rest) => ({ ...single(rest), part: after(rest) }),
   browser: (_, o) => all(o, ['limit']),
   bundle: ([recording], o) => ({ recording, ...all(o, ['script']) }),

@@ -44,6 +44,7 @@ export const HELP = `c1 - web reverse-engineering harness
   ask <recording> first <text>          what first had this value, and why
   ask <recording> readers <api>         which functions used an API, and which code only names it
   ask <recording> between <from> <to>   what happened between two events, or two times such as 1200ms
+  console <recording> [error] [--text T] [--script S]  what pages wrote to the console, and errors nobody caught
   blind-spots <recording> [--page 1]    what the recording cannot tell: calls only counted, values cut, records lost
   slice <recording> <view> [--from ms --to ms] [--from-b ms --to-b ms] [--against <recording>] [--page 1]
                            exact rows as JSON Lines, or with a second stretch or recording what differs; the same
