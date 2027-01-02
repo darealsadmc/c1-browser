@@ -418,7 +418,9 @@ The order `replay/...` runs the same program; see [STEPPING.md](STEPPING.md).
 ## The agent inside, with your own key
 
 `c1 talk` is an agent that needs no other program: it asks the model you chose, runs the commands it wants, and goes on until your question
-is answered. Build it once with `cargo build --release` in `service/`. So far it runs on Windows, and its panel in the browser comes next.
+is answered. Build it once with `cargo build --release` in `service/`. So far it runs on Windows. In the browser it is the view **Chat** of the
+C1 page: choose a provider, put in your key, ask. The row that is open goes along with a question, and the conversation stays until the browser
+closes. Pages, private windows and agents from outside cannot read it or write into it.
 
 ```sh
 c1 model add --provider anthropic --model claude-opus-5-6     # type or pipe the key, it is never an argument
@@ -440,11 +442,13 @@ One JSON object a line goes in: `{"ask":"…"}`, `{"stop":true}`, `{"new":{"act"
 
 | `is` | With | Meaning |
 |---|---|---|
+| `began`, `new` | `act` | The program has started, or a new conversation has, and whether it may act |
+| `asked` | `text` | The question, as it was taken |
 | `ready` | `model` | The question is on its way |
 | `thinks`, `part` | `text` | The next letters of its thinking, if the provider shows it, and of the answer |
 | `said` | `pieces` | A finished part of the answer, as in the table above |
 | `asks` | `id`, `tool`, `about` | It runs a command, with its input cut after 300 characters |
-| `got` | `id`, `ok`, `letters`, `ms` | The command is done |
+| `got` | `id`, `ok`, `letters`, `ms`, `why` | The command is done, or why it was refused |
 | `waits` | `why`, `seconds` | The provider is busy or the line broke. It asks again, and what was written of this answer so far does not count |
 | `done`, `limit`, `stopped`, `failed` | `steps`, `read`, `cached`, `written`, `cost`, `ms`, `why` | The end. Tokens are counted for the question. After a limit, the next question goes on |
 | `models`, `refused` | `models`, `providers`, `why` | The list after a change, or what was wrong with a line |

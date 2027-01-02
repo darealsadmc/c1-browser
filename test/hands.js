@@ -111,8 +111,8 @@ export function hands(page) {
 }
 
 /** Opens the page with recordings at one view and shows the first of them: { c1, server, again, ...hands }. */
-export async function openFiles(t, [file, ...others], view, { size = [1400, 900], names, state } = {}) {
-  const server = await serveInterface(file, others, names, state);
+export async function openFiles(t, [file, ...others], view, { size = [1400, 900], names, state, talk } = {}) {
+  const server = await serveInterface(file, others, names, state, talk);
   t.after(server.close);
   const browser = await start(t, { args: [`--window-size=${size}`] });
   const c1 = await browser.open(`${server.url}#${view}`);

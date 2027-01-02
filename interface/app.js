@@ -2,6 +2,7 @@
 // filters.
 import { withoutAnswer } from './answer-filter.js';
 import { agents } from './agents.js';
+import { ChatView } from './chat-view.js';
 import { TimeColumns } from './charts.js';
 import { functionDetail, siteDetail, stackDetail } from './calls-detail.js';
 import { Code } from './code-panes.js';
@@ -418,7 +419,7 @@ const stateNow = () => ({
   vm: app.state.tab === 'VM' ? tracer.place : undefined,
 });
 // What scrolls in a view: itself, and the panes in it that scroll by themselves. Code keeps its own height.
-const scrollers = () => [$('view'), ...$('view').querySelectorAll('.pane, .byte-result')];
+const scrollers = () => [$('view'), ...$('view').querySelectorAll('.pane, .byte-result, .talk-log')];
 let owed = []; // Heights to come back to, [number of the scroller, height], for those whose rows are not there yet
 function payHeights() {
   const all = scrollers();
@@ -571,6 +572,7 @@ const tracer = new Tracer(
 const course = new Course(tracer);
 const provenance = new Provenance((slot, n) => tracer.ask('origin', { slot, n }));
 let bytesTool = null;
+let chat = null;
 const names = new Names((ms) => later(ms));
 const digests = new Digests(ask);
 const marks = new Marks(names, { digests, tell: (news) => worker?.postMessage(news) });
@@ -784,7 +786,7 @@ const timeSaid = () => {
   return Number(span) ? `the last ${Number(span) / 1000} s` : '';
 };
 // Which filter an empty table was left empty by. These views have none.
-const UNFILTERED = ['Recordings', 'Agents', 'Breakpoints'];
+const UNFILTERED = ['Chat', 'Recordings', 'Agents', 'Breakpoints'];
 // Diff compares whole runs, whatever time was chosen.
 app.narrowed = () =>
   UNFILTERED.includes(app.state.tab)
@@ -1480,6 +1482,15 @@ function drawView() {
         ? agents(app, status.agents, { claude: status.claude, did: items.filter((i) => i?.kind === 'agent') })
         : message('Agents', opened ? 'Only in the live session.' : ''),
     );
+    return;
+  }
+  if (tab === 'Chat') {
+    chat ??= new ChatView(app);
+    if (chat.node.parentNode !== view) {
+      show(chat.node);
+      chat.back();
+    }
+    chat.draw(!!status?.talk);
     return;
   }
   if (tab === 'Diff' && ready) {

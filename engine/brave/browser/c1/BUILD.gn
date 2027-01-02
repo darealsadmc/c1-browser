@@ -23,6 +23,8 @@ source_set("c1") {
     "sites.h",
     "tab.cc",
     "tab.h",
+    "talk.cc",
+    "talk.h",
   ]
   if (is_win) {
     sources += [ "agent_pipe_win.cc" ]

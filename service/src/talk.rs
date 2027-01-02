@@ -241,7 +241,11 @@ impl<'a> Talk<'a> {
         let given = self.given(call);
         let letters = Json::number(given.text.chars().count());
         let ms = Json::number(begun.elapsed().as_millis());
-        tell(line("got", [id(), ("ok", Json::Bool(!given.is_error)), ("letters", letters), ("ms", ms)]));
+        let mut got = line("got", [id(), ("ok", Json::Bool(!given.is_error)), ("letters", letters), ("ms", ms)]);
+        if given.is_error {
+            got.set("why", Json::Text(given.text.chars().take(300).collect()));
+        }
+        tell(got);
         given
     }
     fn given(&self, call: &Call) -> Given {
@@ -309,6 +313,8 @@ pub fn serve(
         }
         Err(why) => tell(failed("refused", why)),
     };
+    // Whoever shows a conversation learns from this that what was said before is not known any more.
+    tell(line("began", [("act", Json::Bool(may_act))]));
     let stop = Stop::default();
     let is_busy = Arc::new(AtomicBool::new(false));
     let (to, works) = channel();
@@ -319,15 +325,21 @@ pub fn serve(
             let mut talk = Talk::new(behind, limits, stop_of.clone(), may_act);
             for work in works {
                 match work {
-                    Work::Ask(text) => match models.chosen() {
-                        Ok((model, key)) => talk.ask(&text, &model, key.as_deref(), tell),
-                        Err(why) => tell(failed("failed", why)),
-                    },
+                    Work::Ask(text) => {
+                        tell(line("asked", [("text", Json::text(&*text))]));
+                        match models.chosen() {
+                            Ok((model, key)) => talk.ask(&text, &model, key.as_deref(), tell),
+                            Err(why) => tell(failed("failed", why)),
+                        }
+                    }
                     Work::Add(asked) => match models.add(&asked) {
                         Ok(_) => list(),
                         Err(why) => tell(failed("refused", without(&why, asked.text_at(&["key"])))),
                     },
-                    Work::New { may_act } => talk = Talk::new(behind, limits, stop_of.clone(), may_act),
+                    Work::New { may_act } => {
+                        talk = Talk::new(behind, limits, stop_of.clone(), may_act);
+                        tell(line("new", [("act", Json::Bool(may_act))]));
+                    }
                 }
                 busy.store(false, Ordering::SeqCst);
             }

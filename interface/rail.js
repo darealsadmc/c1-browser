@@ -10,7 +10,7 @@ export const GROUPS = {
     ['Diff', 'Search'],
     ['Recordings'],
   ],
-  Tools: [['Bytes', 'Breakpoints', 'Agents']],
+  Tools: [['Chat', 'Bytes', 'Breakpoints', 'Agents']],
 };
 export const VIEWS = Object.values(GROUPS).flat(2);
 
@@ -33,6 +33,7 @@ const ICONS = {
   Bytes: 'M2.5 3.5v3.5M2 13h1M2.5 9.5v3.5M6 3.5h2.5V7H6zM11.5 3.5V7M6.5 9.5V13M9.5 9.5H12V13H9.5z',
   Breakpoints: 'M5.5 2h5L14 5.5v5L10.5 14h-5L2 10.5v-5zM5.5 8h5',
   Agents: 'M3 5.5h10V13H3zM8 5.5V2.5M6 8.5V10M10 8.5V10M1 8.5V10M15 8.5V10',
+  Chat: 'M2 2.5h12v8.5H8l-3.5 3V11H2zM5 5.5h6M5 8h4',
   Fold: 'M2 3h12v10H2zM6.5 3v10',
 };
 const SVG = 'http://www.w3.org/2000/svg';

@@ -51,6 +51,7 @@ interface-body-forms.test.js
 interface-body-once.test.js
 interface-broken.test.js
 interface-bytes.test.js
+interface-chat.test.js
 interface-code.test.js
 interface-connect.test.js
 interface-copies.test.js
@@ -146,6 +147,7 @@ window-details.test.js
 windows-agents.test.js
 windows-api.test.js
 windows-breakpoints.test.js
+windows-chat.test.js
 windows-code.test.js
 windows-cookies.test.js
 windows-execution.test.js

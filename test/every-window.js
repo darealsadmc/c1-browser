@@ -22,7 +22,7 @@ case 5:out=r[C[p++]];on=0}}return out})()`;
 /**
  * { view, name, list, before }: `list` is the selector of the list, or of what scrolls in a window without one;
  * before(tools) does what somebody has to do until it is there. `leads`: a press on a row goes to another view.
- * `isFixed`: its rows do not come from what the site does.
+ * `isFixed`: its rows do not come from what the site does. `isText`: one text, in which nothing opens.
  */
 export const PLACES = [
   { view: 'Overview', list: '[data-grid="groups"]', leads: true, isShort: true },
@@ -68,9 +68,21 @@ export const PLACES = [
     before: ({ c1 }) => until('the sites', () => c1("document.querySelector('#view').innerText.split('shop.example').length"), (n) => n > 30), // prettier-ignore
   },
   {
+    view: 'Chat',
+    list: '.talk-log pre',
+    isFixed: true,
+    isText: true,
+    // A conversation opens at its end.
+    before: async ({ c1 }) => {
+      await until('the end of it', () => c1("document.querySelector('.talk-log')?.scrollTop ?? 0"), (n) => n > 1000); // prettier-ignore
+      await c1("document.querySelector('.talk-log').scrollTop = 0");
+    },
+  },
+  {
     view: 'Bytes',
     list: '.byte-result',
     isFixed: true,
+    isText: true,
     before: async ({ click, type }) => {
       await click(the('.bytes-tool textarea'));
       await type(Array.from({ length: 300 }, (_, n) => `line ${n} of the value`).join('\n'));
@@ -87,9 +99,14 @@ export const placeOf = (name) => {
 };
 
 // The recording is served like the one of a browser that is open; the kept ones are small.
-async function serveFull(t, isVm) {
-  if (isVm) return { server: await serveInterface(await traceFile(t, LONG_VM)) };
+async function serveFull(t, kind) {
+  if (kind === 'vm') return { server: await serveInterface(await traceFile(t, LONG_VM)) };
   const folder = folderOf(t);
+  if (kind === 'chat') {
+    fs.writeFileSync(`${folder}/a.c1rec`, shop());
+    const words = [process.execPath, `${import.meta.dirname}/talk-lines.js`];
+    return { server: await serveInterface(`${folder}/a.c1rec`, [], {}, {}, words) };
+  }
   const kept = list.map((n) => {
     const file = `${folder}/${n}.c1rec`;
     fs.writeFileSync(file, shop());
@@ -109,9 +126,9 @@ export async function windows(t, { size = [1400, 900] } = {}) {
   const browser = await start(t, { args: [`--window-size=${size}`] });
   const served = {};
   const open = async (place) => {
-    const kind = place.view === 'VM' ? 'vm' : 'full';
+    const kind = { VM: 'vm', Chat: 'chat' }[place.view] ?? 'full';
     if (!served[kind]) {
-      served[kind] = await serveFull(t, kind === 'vm');
+      served[kind] = await serveFull(t, kind);
       t.after(served[kind].server.close);
       const rules = { watch: [{ on: 'take', what: 'get', site: '' }], stop: [] };
       await get(`${served[kind].server.url}rules/${encodeURIComponent(JSON.stringify(rules))}`);

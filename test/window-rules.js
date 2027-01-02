@@ -69,11 +69,11 @@ const RULES = {
     await o.mouse.press(rows[2].at);
     await wait(300);
     assert.equal(await ask(o.c1, 'marked'), 0, 'the mark is gone');
-    if (place.view !== 'Bytes') assert.notDeepEqual(await o.still(o.effect), before);
+    if (!place.isText) assert.notDeepEqual(await o.still(o.effect), before);
   },
 
   async 'every row stays in its line, and no text stands outside of its cell'(o, place) {
-    if (place.list === '.lines' || place.view === 'Bytes') return;
+    if (place.list === '.lines' || place.isText) return;
     await o.still(o.rows);
     const over = `[...document.querySelectorAll('#view .row > *')].filter((c) => {
       const [cell, row] = [c, c.parentElement].map((e) => e.getBoundingClientRect());
@@ -120,7 +120,7 @@ const RULES = {
     };
     const before = await o.effect();
     const quiet = await press(o);
-    if (place.view !== 'Bytes') assert.notDeepEqual(quiet, before, 'a press does something');
+    if (!place.isText) assert.notDeepEqual(quiet, before, 'a press does something');
     const paused = await o.again();
     await paused.click(the('#pause'));
     await until('the pause', () => paused.c1("document.getElementById('pause').getAttribute('aria-pressed')"), (p) => p === 'true'); // prettier-ignore
@@ -138,7 +138,7 @@ const RULES = {
     const height = place.leads ? start.height : await o.scroll();
     if (!place.leads) {
       if (!place.isMoved) assert.equal(height, start.height, 'the press leaves the list where it is');
-      assert.ok(place.view === 'Bytes' || pressed.chosen.includes(rows[3].key), 'the row is shown as chosen');
+      assert.ok(place.isText || pressed.chosen.includes(rows[3].key), 'the row is shown as chosen');
       await o.click(the('#tabs button', place.view === 'Network' ? /^Trace/ : /^Network/));
       await until('another view', () => ask(o.c1, 'view'), (v) => v !== place.view); // prettier-ignore
       await wait(300);

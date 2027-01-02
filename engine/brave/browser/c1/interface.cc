@@ -32,6 +32,7 @@
 #include "brave/browser/c1/recording.h"
 #include "brave/browser/c1/rules.h"
 #include "brave/browser/c1/settings.h"
+#include "brave/browser/c1/talk.h"
 #include "brave/components/c1/switches.h"
 #include "content/public/browser/browser_context.h"
 #include "content/public/browser/web_contents.h"
@@ -76,6 +77,7 @@ base::DictValue StateOf() {
 Answer State() {
   base::DictValue state = StateOf();
   state.Set("settings", Settings::Get().State());
+  state.Set("talk", true);  // There is a place for an agent of our own, see talk.h
   if (Connect::Get().state()) state.Set("claude", Connect::Get().state()->Clone());
   if (Connect::Get().replay()) state.Set("replay", Connect::Get().replay()->Clone());
   return Text(base::WriteJson(state).value_or("{}"));
@@ -211,6 +213,12 @@ void Serve(content::BrowserContext* context, const std::string& request, content
         base::BindOnce([](content::WebUIDataSource::GotDataCallback reply, bool added) { std::move(reply).Run(added ? State() : nullptr); }, std::move(reply)));
     return;
   }
+  // What the agent inside said, from a line on. Not an order either: agents from outside do not read along, nor does a private window.
+  if (path.starts_with("talk/")) {
+    uint64_t from;
+    if (context->IsOffTheRecord() || !base::StringToUint64(path.substr(std::string_view("talk/").size()), &from)) return std::move(reply).Run(nullptr);
+    return Talk::Get().Hear(from, base::BindOnce([](content::WebUIDataSource::GotDataCallback reply, std::string heard) { std::move(reply).Run(Text(std::move(heard))); }, std::move(reply)));
+  }
   const std::vector<std::string> words = base::SplitString(path, "/", base::KEEP_WHITESPACE, base::SPLIT_WANT_ALL);
   static constexpr auto kOrders = std::to_array<std::string_view>({"rules", "agents", "settings", "notice", "continue", "next", "look", "connect", "replay"});
   if (words.size() == 2 && std::ranges::contains(kOrders, words[0])) {
@@ -253,6 +261,13 @@ Interface::Interface(content::WebUI* web_ui) : content::WebUIController(web_ui) 
   source->OverrideContentSecurityPolicy(Directive::FontSrc, "font-src 'self' chrome://resources;");
   source->OverrideContentSecurityPolicy(Directive::WorkerSrc, "worker-src 'self';");
   source->OverrideContentSecurityPolicy(Directive::TrustedTypes, "trusted-types c1-worker;");
+  // One line for the agent inside. It can hold the key of a model, which should not stand in an address.
+  web_ui->RegisterMessageCallback("talk", base::BindRepeating([](content::BrowserContext* context, const base::ListValue& words) {
+    constexpr size_t kLongest = 1 << 20;
+    if (context->IsOffTheRecord() || words.size() != 1 || !words[0].is_string()) return;
+    const std::string& line = words[0].GetString();
+    if (line.size() <= kLongest && line.find_first_of("\r\n") == line.npos) Talk::Get().Say(line, InterfaceFolder());
+  }, base::Unretained(web_ui->GetWebContents()->GetBrowserContext())));
 }
 
 Interface::~Interface() = default;

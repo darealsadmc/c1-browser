@@ -2,13 +2,16 @@
 //   node scripts/interface.js copy <folder>          puts them beside a browser, in <folder>\c1-interface, and the
 //                                                    analysis in Rust with them, as c1-core.wasm
 //   node scripts/interface.js serve <recording> …    shows them with a recording in any browser, to work on their look
+import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
+import readline from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { BUILT, CORE } from '../src/platform.js';
 
 const root = path.join(import.meta.dirname, '..');
+const CLI = path.join(root, 'src', 'cli.js');
 
 // Files of packages that the page needs: name there -> what the package calls it.
 const PACKAGED = { 'acorn.js': 'prettier/plugins/acorn' };
@@ -40,7 +43,11 @@ export function copyInterface(folder) {
   // What the browser runs when somebody connects Claude on the C1 page, see docs/AGENTS.md.
   fs.writeFileSync(
     path.join(to, 'connect.json'),
-    JSON.stringify({ program: process.execPath, arguments: [path.join(root, 'src', 'cli.js')] }),
+    JSON.stringify({
+      program: process.execPath,
+      arguments: [CLI],
+      talk: { program: process.execPath, arguments: [CLI, 'talk'] }, // The agent inside, in the Chat view
+    }),
   );
   return files.size;
 }
@@ -79,13 +86,36 @@ function changed(settings, atStart, text) {
   return { ...next, restart: JSON.stringify(next) !== JSON.stringify(atStart) };
 }
 
+// What engine/brave/browser/c1/talk.cc does: lines go to the agent inside, and a page hears those that came back.
+class Talk {
+  #lines = [];
+  #waiting = [];
+  #program;
+  constructor(words) {
+    this.#program = spawn(words[0], words.slice(1), { stdio: ['pipe', 'pipe', 'inherit'] });
+    readline.createInterface({ input: this.#program.stdout }).on('line', (line) => {
+      this.#lines.push(line);
+      for (const tell of this.#waiting.splice(0)) tell();
+    });
+  }
+  say = (line) => this.#program.stdin.write(`${line}\n`);
+  hear(from, response) {
+    const next = this.#lines.length;
+    const tell = () => response.end(JSON.stringify({ from, next: this.#lines.length, runs: true, why: '', lines: this.#lines.slice(from) })); // prettier-ignore
+    if (from === next) this.#waiting.push(tell);
+    else tell();
+  }
+  close = () => this.#program.stdin.end();
+}
+
 // The recording is shown as the live session; it and the others are also listed as kept ones. `names` is what the
 // tools left in `C1 names.json`, `added` in the answer the lines the page wrote for `C1 names.jsonl`. `more` goes into
-// the state; without `settings` it is that of a browser before build 53.
-export function serveInterface(recording, others = [], names = {}, more = {}) {
+// the state; without `settings` it is that of a browser before build 53. `words` start the agent inside.
+export function serveInterface(recording, others = [], names = {}, more = {}, words = undefined) {
+  const talk = words && new Talk(words);
   const files = interfaceFiles();
   const kept = new Map([recording, ...others].map((file) => [nameOf(file), file]));
-  const state = { recording: true, temporary: true, parts: [{ number: 1, size: 0 }], ...more };
+  const state = { recording: true, temporary: true, parts: [{ number: 1, size: 0 }], talk: !!talk, ...more };
   let rules = '{}';
   let agents = { level: 'read', sites: [], hidden: [] };
   let claude;
@@ -125,7 +155,12 @@ export function serveInterface(recording, others = [], names = {}, more = {}) {
           parts,
         }),
       );
-    } else if (name === 'names') r.end(JSON.stringify(names));
+    } else if (talk && name === 'talk') {
+      let line = '';
+      q.on('data', (piece) => (line += piece)).on('end', () => talk.say(line));
+      r.end();
+    } else if (talk && name.startsWith('talk/')) talk.hear(Number(name.slice(5)), r);
+    else if (name === 'names') r.end(JSON.stringify(names));
     else if (name === 'names/new') r.end(added.join(''));
     else if (name.startsWith('data/')) {
       const start = Number(name.split('/')[2]);
@@ -152,7 +187,7 @@ export function serveInterface(recording, others = [], names = {}, more = {}) {
   });
   return new Promise((done) => {
     server.listen(0, '127.0.0.1', () =>
-      done({ url: `http://127.0.0.1:${server.address().port}/`, added, close: () => server.close() }),
+      done({ url: `http://127.0.0.1:${server.address().port}/`, added, close: () => (talk?.close(), server.close()) }),
     );
   });
 }
