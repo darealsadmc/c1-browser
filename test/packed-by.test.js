@@ -21,7 +21,7 @@ for (const [name, value] of Object.entries({
     assert.deepEqual(readable(JSON.stringify({ d: value }))?.closed, ['d']);
   });
 
-// `calls`: [name, what it gave, what it was given, function], in the order in which they ran.
+// `calls`: [name, what it gave, what it was given, function, kinds of that], in the order in which they ran.
 async function packedBy(calls, upload) {
   const items = calls.map(([name, , , fn], n) => ({
     ...{
@@ -47,13 +47,30 @@ async function packedBy(calls, upload) {
     sent: upload.length,
     stack: [],
   });
-  const raws = new Map(calls.map(([, value, args], n) => [n + 1, { value, kind: typeof value, args }]));
+  const raws = new Map(calls.map(([, value, args, , kinds], n) => [n + 1, { value, kind: typeof value, args, kinds }]));
   const pages = new Map([['P', { url: 'https://a.test/' }]]);
   const bodies = new Map([[id, { upload: Buffer.from(upload), body: Buffer.alloc(0) }]]);
   const { packed } = await new Flows({ items, raws, pages, bodies }).of(id);
   return { ...packed, by: packed.steps.map((s) => s.who.fn) };
 }
 const text = JSON.stringify({ secret: 'value of the payload' });
+
+test('the options of a call are no data that somebody had to make', async () => {
+  const sealed = bytes.subarray(0, 120);
+  const options = JSON.stringify({ name: 'AES-GCM', iv: '[object]' });
+  const chain = (given, kinds) => [
+    ['JSON.stringify', text, [], 'pack'],
+    ['SubtleCrypto.encrypt', sealed, [given, Buffer.from(text)], 'pack', kinds],
+    ['Window.btoa', sealed.toString('base64'), [sealed.toString('latin1')], 'send'],
+  ];
+  const upload = sealed.toString('base64');
+  const packed = await packedBy(chain(options, ['json', 'object Uint8Array']), upload);
+  assert.deepEqual([packed.sure, packed.by], [true, ['pack', 'pack', 'send']]);
+  // What stands in them is asked about all the same.
+  const held = JSON.stringify({ additionalData: hex });
+  assert.equal((await packedBy(chain(held, ['json', 'object Uint8Array']), upload)).sure, false);
+  assert.equal((await packedBy(chain(held.slice(0, -5), ['json', 'object Uint8Array']), upload)).sure, false);
+});
 
 test('a chain is followed back to the call that began it', async () => {
   const letters = Buffer.from(text).toString('base64');

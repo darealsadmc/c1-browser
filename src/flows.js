@@ -59,6 +59,18 @@ function partsOf({ value, kind }) {
   return [{ at: '', text: typeof value === 'object' ? spelled(value) : String(value) }];
 }
 
+// The texts in an object that a call was given, such as options. One that is not whole stays as it is.
+function textsIn(json) {
+  const texts = [];
+  const add = (v) => (typeof v === 'string' ? texts.push(v) : v && typeof v === 'object' && Object.values(v).forEach(add)); // prettier-ignore
+  try {
+    add(JSON.parse(json));
+    return texts;
+  } catch {
+    return [json];
+  }
+}
+
 // What one page has read so far.
 class Known {
   #values = new Map();
@@ -379,13 +391,13 @@ export class Flows {
     const calls = before
       .filter((i) => i.group === PACKING)
       .map(({ id, name, how }) => {
-        const { value, args = [] } = raws.get(id);
+        const { value, args = [], kinds = [] } = raws.get(id);
         return {
           id,
           name,
           isLate: how === 'was answered',
           made: [value, ...(name === 'TextEncoder.encodeInto' ? [args[1]] : [])],
-          given: args,
+          given: args.flatMap((arg, n) => (kinds[n] === 'json' ? textsIn(arg) : [arg])),
         };
       });
     const chances = before.filter((i) => i.name === RANDOM).map(({ id }) => ({ id, value: raws.get(id).value }));
