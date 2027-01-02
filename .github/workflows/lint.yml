@@ -1,0 +1,46 @@
+name: lint
+
+on:
+  push:
+    branches: [stage, main, work/ci]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lint-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  style:
+    name: Linter and layout
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npm run lint -- --quiet
+      # As in tools/hooks/pre-commit: CSS and HTML are laid out by hand.
+      - run: npx prettier --check . '!**/*.css' '!**/*.html'
+      - run: echo 'CSS and HTML were not checked for layout.' >> "$GITHUB_STEP_SUMMARY"
+
+  commits:
+    name: Commits
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: bash tools/hooks/pushed "$BASE" "$HEAD"
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD: ${{ github.event.pull_request.head.sha || github.sha }}

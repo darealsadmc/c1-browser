@@ -1,0 +1,31 @@
+#!/bin/bash
+# What the other two hooks ask of a commit, asked again on GitHub for everything between two commits: pushed <before> <after>
+before=$1
+after=$2
+# A new branch has nothing before it, and after a forced push that commit may be gone.
+if ! git cat-file -e "$before^{commit}" 2>/dev/null; then
+  before=$(git merge-base origin/main "$after") || exit 1
+fi
+bad=0
+if git ls-tree -r "$after" | grep -E '^(120000|160000) '; then
+  echo '::error::A link must not be part of a commit.'
+  bad=1
+fi
+message=$(mktemp)
+count=0
+# Dependabot writes its own messages.
+for commit in $(git rev-list --no-merges --perl-regexp --author='^(?!dependabot\[bot\])' "$before..$after"); do
+  count=$((count + 1))
+  git log -1 --format=%B "$commit" > "$message"
+  if ! bash "$(dirname "$0")/commit-msg" "$message"; then
+    echo "::error::$(git log -1 --format='%h %s' "$commit")"
+    bad=1
+  fi
+done
+rm -f "$message"
+# The reason for such a file is given to the hook of whoever commits it, so here it is only named.
+for file in $(git diff --name-only --diff-filter=A "$before...$after" -- 'src/*.js'); do
+  echo "::warning file=$file::New JavaScript in src/. Analysis belongs into core/, in Rust."
+done
+echo "$count commits checked"
+exit $bad
