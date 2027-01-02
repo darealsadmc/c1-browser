@@ -606,12 +606,14 @@ const arranged = () =>
     innerWidth >= 900 && layout.isOpen('below') && items[app.state.chosen - 1]?.kind === 'send',
   );
 const docked = () => layout.isOpen('dock') && innerWidth >= 900 && app.state.tab !== 'Code' && !isBelow();
-// The script that did most of what is recorded, until somebody chooses one. The longest, when none did anything: a
-// recording of the steps of V8 has a script and no events.
+// The script that did most of what is recorded, until somebody chooses one. One without an address can be a line typed
+// in the console, so it comes last. The longest, when none did anything: a recording of the steps of V8 has a script
+// and no events.
 function busiest() {
   const n = new Map();
+  const ONE = 1e9; // More than all that one without an address does
   for (const { who, world } of ofPage())
-    if (!world && who?.script !== undefined) n.set(who.script, (n.get(who.script) ?? 0) + 1);
+    if (!world && who?.script !== undefined) n.set(who.script, (n.get(who.script) ?? (who.url ? ONE : 0)) + 1);
   if (n.size || !ready) return [...n].sort((a, b) => b[1] - a[1])[0]?.[0];
   return app.sources?.toSorted((a, b) => (b.size ?? 0) - (a.size ?? 0))[0]?.id;
 }

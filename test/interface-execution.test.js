@@ -21,7 +21,10 @@ setTimeout(function later(){cores()},300);`,
 };
 const press = (text) =>
   `[...document.querySelectorAll('button')].find((b) => b.textContent.startsWith(${JSON.stringify(text)})).click()`;
-const rows = `[...document.querySelectorAll('#view .row')].map((r) => [r.dataset.type, r.innerText.replaceAll('\\n', ' ')])`;
+// Without what the test itself asked the page, which stands there as a task of a script without an address.
+const rows = `[...document.querySelectorAll('#view .row')].map((r) => [r.dataset.type, r.innerText.replaceAll('\\n', ' ')])
+  .reduce((all, row) => (row[0] === 'task' || !all.length ? all.push([row]) : all.at(-1).push(row), all), [])
+  .filter((task) => !/ VM\\d+:/.test(task[1]?.[1])).flat()`;
 const named = (list, type) => list.filter(([t]) => t === type).map(([, text]) => text);
 
 async function open(t) {
