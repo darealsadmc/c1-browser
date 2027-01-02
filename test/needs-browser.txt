@@ -54,6 +54,7 @@ interface-bytes.test.js
 interface-chat.test.js
 interface-code.test.js
 interface-connect.test.js
+interface-console.test.js
 interface-copies.test.js
 interface-diff-filter.test.js
 interface-diff.test.js

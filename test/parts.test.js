@@ -55,3 +55,13 @@ test('a part without a report, a file that broke and a missing core make the run
   assert.equal(unbuilt.ok, false);
   assert.match(unbuilt.text, /1 tests found no core/);
 });
+
+test('every file that opens our browser is in the list', () => {
+  const folder = import.meta.dirname;
+  const listed = new Set(fs.readFileSync(path.join(folder, 'needs-browser.txt'), 'utf8').split(/\r?\n/));
+  const opens = (name) =>
+    /from '\.\/(c1-page|hands|every-window)\.js'/.test(fs.readFileSync(path.join(folder, name), 'utf8'));
+  const names = fs.readdirSync(folder).filter((name) => name.endsWith('.test.js') && opens(name));
+  assert.ok(names.length > 50);
+  assert.deepEqual(names.filter((name) => !listed.has(name)), []); // prettier-ignore
+});
