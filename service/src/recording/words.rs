@@ -4,9 +4,11 @@ use super::rows::{From, Row, Sent, Stored, Wasm, What};
 use crate::told::{Fields, Making, Told};
 use c1_core::recording::address::{host_of, HIDDEN};
 use c1_core::recording::net_errors;
-use c1_core::recording::text::Text;
+use c1_core::recording::text::{Part, Text};
 use c1_core::recording::who::Who;
 use c1_core::text;
+use c1_core::value::text_of_number;
+use std::borrow::Cow;
 use std::sync::Arc;
 
 pub type By = Option<Arc<Who>>;
@@ -19,12 +21,9 @@ fn address(who: &Who) -> Text {
     }
 }
 pub fn place(who: &By) -> Option<Text> {
-    let who = who.as_ref()?;
-    if who.is_hidden {
-        return Some(HIDDEN.into());
-    }
-    let at = text![address(who), ":", u64::from(who.line), ":", u64::from(who.column)];
-    Some(if who.function.is_empty() { at } else { text![who.function, " ", at] })
+    let mut out = Vec::new();
+    put_place(&mut out, who);
+    who.as_ref().map(|_| Text::wtf8(&out))
 }
 /// For an agent: our words, and apart from them everything the page chose, such as names, addresses and values
 pub fn by(who: &By) -> Told {
@@ -112,70 +111,103 @@ fn with_one_digit(n: f64) -> String {
     let is_tie = (n * 4.0).fract() == 0.0 && (n * 4.0) % 2.0 != 0.0;
     format!("{:.1}", if is_tie { ((n * 10.0).floor() + 1.0) / 10.0 } else { n })
 }
-fn times(n: f64) -> Text {
-    text![n, if n == 1.0 { " time" } else { " times" }]
+fn times(n: f64) -> String {
+    format!("{} {}", text_of_number(n), if n == 1.0 { "time" } else { "times" })
 }
-fn joined(all: &[Text]) -> Text {
-    let mut out = Text::default();
+/// Several parts behind what is there. A search makes the words of every event, so they all go into one piece of memory.
+macro_rules! put {
+    ($out:expr; $($part:expr),+) => { { $($part.put($out);)+ } };
+}
+fn put_all(out: &mut Vec<u8>, all: &[Text]) {
     for (n, one) in all.iter().enumerate() {
-        out = if n > 0 { text![out, ", ", one] } else { one.clone() };
+        put!(out; if n > 0 { ", " } else { "" }, one);
     }
-    out
+}
+fn put_place(out: &mut Vec<u8>, who: &By) {
+    let Some(who) = who else { return };
+    if who.is_hidden {
+        return HIDDEN.put(out);
+    }
+    if !who.function.is_empty() {
+        put!(out; who.function, " ");
+    }
+    let url: &dyn Part = if who.url.is_empty() { &"(no address)" } else { &who.url };
+    put!(out; url, ":", u64::from(who.line), ":", u64::from(who.column));
 }
 const AGENT: &str = "an agent ";
 
-pub fn said(row: &Row) -> Text {
-    let none = Text::default;
+/// An event as one line of text, in which a text is looked for
+pub fn say(row: &Row, out: &mut Vec<u8>) {
     match &row.what {
-        What::Wasm(wasm) => said_of_wasm(wasm),
+        What::Wasm(wasm) => say_wasm(wasm, out),
         What::Agent { name, value } => {
-            let value = value.as_ref().filter(|value| !value.is_empty());
-            text![AGENT, name, value.map_or(none(), |value| text![": ", value])]
+            put!(out; AGENT, name);
+            if let Some(value) = value.as_ref().filter(|value| !value.is_empty()) {
+                put!(out; ": ", value);
+            }
         }
         What::Pause { name, is_over } => {
             let stands = if *is_over { "stood" } else { "stands" };
             let process = row.pid.unwrap_or_default();
-            text![stands, " still at ", name, ", because somebody asked for it (process ", process, ")"]
+            put!(out; stands, " still at ", name, ", because somebody asked for it (process ", process, ")");
         }
-        What::Crash { ending, is_part } => text![crash_did(*is_part), ": ", crash_note(ending.as_ref())],
-        What::Run { count, ms } => text!["ran ", times(*count), ", ", with_one_digit(*ms), " ms"],
-        What::Take { group, name, how: None, .. } => text!["read ", &**group, ": ", name],
-        What::Take { name, how: Some(how), count, value, args, .. } => {
-            if how.starts_with("was") {
-                let value = value.clone().unwrap_or_else(|| "(value kept in the recording)".into());
-                return text![name, " ", &**how, ": ", value];
+        What::Crash { ending, is_part } => put!(out; crash_did(*is_part), ": ", crash_note(ending.as_ref())),
+        What::Run { count, ms } => put!(out; "ran ", times(*count), ", ", with_one_digit(*ms), " ms"),
+        What::Take { group, name, how: None, .. } => put!(out; "read ", **group, ": ", name),
+        What::Take { name, how: Some(how), value, .. } if how.starts_with("was") => {
+            put!(out; name, " ", **how, ": ");
+            match value {
+                Some(value) => value.put(out),
+                None => "(value kept in the recording)".put(out),
             }
-            let given = if args.is_empty() { none() } else { text!["(", joined(args), ")"] };
-            let arrow = if how == "set" { " " } else { " -> " };
-            let value = value.as_ref().map_or(none(), |value| text![arrow, value]);
-            let more = count.filter(|n| *n > 1.0).map_or(none(), |n| text![", at least ", n, " times"]);
-            text![&**how, " ", name, given, value, more]
         }
-        What::Message { name, value, from: None } => {
-            let [name, value] = [name, value].map(|part| part.clone().unwrap_or_default());
-            text!["sent a message with ", name, ": ", value]
+        What::Take { name, how: Some(how), count, value, args, .. } => {
+            put!(out; **how, " ", name);
+            if !args.is_empty() {
+                "(".put(out);
+                put_all(out, args);
+                ")".put(out);
+            }
+            if let Some(value) = value {
+                put!(out; if how == "set" { " " } else { " -> " }, value);
+            }
+            if let Some(n) = count.filter(|n| *n > 1.0) {
+                put!(out; ", at least ", n, " times");
+            }
         }
-        What::Message { value, from: Some(from), .. } => {
-            text!["received a message from ", from_where(from), ": ", value.clone().unwrap_or_default()]
+        What::Message { name, value, from } => {
+            match from {
+                Some(from) if from.who.is_some() => {
+                    "received a message from ".put(out);
+                    put_place(out, &from.who);
+                }
+                Some(from) => put!(out; "received a message from ", from.url.clone().unwrap_or_default()),
+                None => put!(out; "sent a message with ", name.clone().unwrap_or_default()),
+            }
+            ": ".put(out);
+            value.iter().for_each(|value| value.put(out));
         }
         What::Send(send) => {
+            send.method.iter().for_each(|method| method.put(out));
             let answer = answer_of(send);
             let answer = if answer.is_empty() { "no answer yet" } else { &answer };
-            let method = send.method.clone().unwrap_or_default();
-            text![method, " ", send.url, " -> ", answer, ", sent ", send.sent, " bytes"]
+            put!(out; " ", send.url, " -> ", answer, ", sent ", send.sent, " bytes");
         }
         What::Store(store) => {
-            let name = if store.name.is_empty() { "(no name)".into() } else { store.name.clone() };
-            let more = if store.count > 1.0 { text![", ", store.count, " times"] } else { none() };
-            let end = match (store.is_refused, &store.because, store.is_stored) {
-                (true, Some(because), _) => text![", refused: ", because],
-                (true, None, _) => ", refused".into(),
-                (_, _, Some(true)) => ", stored".into(),
-                (_, _, Some(false)) => ", outcome not seen".into(),
-                _ => none(),
-            };
-            let domain = store.domain.clone().unwrap_or_default();
-            text!["cookie ", name, " for ", domain, " ", done(store), " by ", writer(&store.by), more, end]
+            let name: &dyn Part = if store.name.is_empty() { &"(no name)" } else { &store.name };
+            put!(out; "cookie ", name, " for ");
+            store.domain.iter().for_each(|domain| domain.put(out));
+            put!(out; " ", done(store), " by ", writer(&store.by));
+            if store.count > 1.0 {
+                put!(out; ", ", store.count, " times");
+            }
+            match (store.is_refused, &store.because, store.is_stored) {
+                (true, Some(because), _) => put!(out; ", refused: ", because),
+                (true, None, _) => ", refused".put(out),
+                (_, _, Some(true)) => ", stored".put(out),
+                (_, _, Some(false)) => ", outcome not seen".put(out),
+                _ => {}
+            }
         }
     }
 }
@@ -186,21 +218,44 @@ fn done(store: &Stored) -> &'static str {
         _ => "set",
     }
 }
-fn said_of_wasm(wasm: &Wasm) -> Text {
-    let what = if wasm.is_into { "called into WASM: " } else { "WASM called out to " };
-    let Some(args) = &wasm.args else { return text![what, wasm.name, ", ", times(wasm.total), " so far"] };
-    let none = Text::default;
-    let end = match &wasm.value {
-        _ if wasm.threw => " threw".into(),
-        Some(value) => text![" -> ", value],
-        None => none(),
-    };
-    let more = wasm.count.filter(|n| *n > 1.0).map_or(none(), |n| text![", at least ", times(n)]);
-    let held = wasm.memory.as_ref().map_or(none(), |(argument, _, text, hex)| {
-        let held = text.as_ref().map_or(hex.clone(), |text| text.quoted().into());
-        text!["; perhaps memory at argument ", *argument, ": ", held]
-    });
-    text![what, wasm.name, "(", joined(args), if wasm.is_cut { ", ..." } else { "" }, ")", end, more, held]
+fn say_wasm(wasm: &Wasm, out: &mut Vec<u8>) {
+    put!(out; if wasm.is_into { "called into WASM: " } else { "WASM called out to " }, wasm.name);
+    let Some(args) = &wasm.args else { return put!(out; ", ", times(wasm.total), " so far") };
+    "(".put(out);
+    put_all(out, args);
+    put!(out; if wasm.is_cut { ", ..." } else { "" }, ")");
+    match &wasm.value {
+        _ if wasm.threw => " threw".put(out),
+        Some(value) => put!(out; " -> ", value),
+        None => {}
+    }
+    if let Some(n) = wasm.count.filter(|n| *n > 1.0) {
+        put!(out; ", at least ", times(n));
+    }
+    if let Some((argument, _, text, hex)) = &wasm.memory {
+        put!(out; "; perhaps memory at argument ", *argument, ": ");
+        match text {
+            Some(text) => text.quoted().put(out),
+            None => hex.put(out),
+        }
+    }
+}
+/// Everything of an event in which a text is looked for, in small letters
+pub fn searched<'a>(row: &Row, out: &'a mut Vec<u8>) -> Cow<'a, [u8]> {
+    out.clear();
+    say(row, out);
+    " ".put(out);
+    match &row.who {
+        Some(_) => put_place(out, &row.who),
+        None => "null".put(out),
+    }
+    " ".put(out);
+    row.worker.iter().for_each(|worker| worker.put(out));
+    if out.is_ascii() {
+        out.make_ascii_lowercase();
+        return Cow::Borrowed(out);
+    }
+    Cow::Owned(Text::wtf8(out).lower().bytes().to_vec())
 }
 fn crash_did(is_part: bool) -> &'static str {
     if is_part {

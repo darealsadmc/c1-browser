@@ -195,7 +195,7 @@ pub fn could_hide(session: &Session, kind: Option<&str>, text: Option<&Text>, pa
         _ => &["lost"],
     });
     let low = text.map(Text::lower);
-    let is_named = |name: &Text| low.as_ref().is_some_and(|low| super::holds(&name.lower(), low));
+    let is_named = |name: &Text| low.as_ref().is_some_and(|low| super::holds(name.lower().bytes(), low.bytes()));
     let mut all = Vec::new();
     for mut spot in spots(session, page) {
         if fits.is_some_and(|fits| !fits.contains(&spot.what)) {

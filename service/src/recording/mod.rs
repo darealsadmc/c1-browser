@@ -33,6 +33,8 @@ pub struct Book {
     pub started: f64,
     /// A browser still writes it, so an event can arrive after a later one was told.
     pub is_live: bool,
+    /// Something of a private window was left out.
+    pub lacks_private: bool,
     pub rows: Vec<Row>,
     /// How many of each kind
     pub scripts: Vec<(Cow<'static, str>, usize)>,
@@ -61,10 +63,10 @@ pub(crate) fn grouped<K: Hash + Eq + Clone, V>(all: impl IntoIterator<Item = (K,
     }
     out
 }
-pub(crate) fn holds(text: &Text, part: &Text) -> bool {
-    match (text.as_str(), part.as_str()) {
-        (Some(text), Some(part)) => text.contains(part),
-        _ => part.is_empty() || text.bytes().windows(part.bytes().len()).any(|one| one == part.bytes()),
+pub(crate) fn holds(text: &[u8], part: &[u8]) -> bool {
+    match (std::str::from_utf8(text), std::str::from_utf8(part)) {
+        (Ok(text), Ok(part)) => text.contains(part),
+        _ => part.is_empty() || text.windows(part.len()).any(|one| one == part),
     }
 }
 /// The first ones, and how many more there are

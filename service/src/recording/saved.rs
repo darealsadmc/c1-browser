@@ -3,7 +3,7 @@
 
 use super::{Book, Page, Row};
 use crate::json::Json;
-use crate::rights::is_out;
+use crate::rights::{is_out, is_private};
 use crate::told::Making;
 use c1_core::recording::text::Text;
 use rusqlite::{Connection, OpenFlags, OptionalExtension};
@@ -111,21 +111,24 @@ impl Store {
         if session.is_untimed {
             gaps.push(("recording".into(), NO_TIMES.into()));
         }
+        let mut lacks_private = false;
+        // In the order in which they were saved
+        let rows = self.all(id, "events", "data", "item", |event, place, data| {
+            lacks_private |= place.as_deref().is_some_and(is_private);
+            match is_out(place.as_deref(), hidden) {
+                true => Ok(None),
+                false => Row::saved(event, &data).map(Some),
+            }
+        })?;
         Ok(Book {
             about: Making::default().add("id", id as f64).add("complete", session.is_complete).0,
             pages: pages.collect(),
             started: session.started,
             is_live: false,
-            rows: self.rows(id, hidden)?,
+            lacks_private,
+            rows,
             scripts: self.scripts(id, hidden)?,
             gaps,
-        })
-    }
-    /// Its events in the order in which they were saved. Of a hidden place there is nothing.
-    fn rows(&self, id: i64, hidden: &[String]) -> Read<Vec<Row>> {
-        self.all(id, "events", "data", "item", |event, place, data| match is_out(place.as_deref(), hidden) {
-            true => Ok(None),
-            false => Row::saved(event, &data).map(Some),
         })
     }
     /// All events, also hidden ones: for the numbers they have, and never for an answer

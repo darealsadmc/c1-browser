@@ -8,7 +8,7 @@ use super::{blind, overview, Book};
 use crate::json::Json;
 use crate::rights::{Level, Rights, CHANGED};
 use crate::told::{marked, Making, Told};
-use c1_core::recording::session::{Left, Session};
+use c1_core::recording::session::Session;
 
 const LIST: &str =
     "\"live\" for the open browser, the number of a saved session, or a file; recordings lists what there is";
@@ -127,7 +127,7 @@ const SHOWN: &str = "off: the person turned redaction off";
 
 struct Found {
     told: Making,
-    left: Left,
+    lacks_private: bool,
 }
 fn from_recording(command: Command, asked: &Asked, opened: &Opened) -> Result<Found, String> {
     let (session, book) = (&opened.session, &opened.book);
@@ -138,7 +138,7 @@ fn from_recording(command: Command, asked: &Asked, opened: &Opened) -> Result<Fo
         }
         Command::Events => with_blind(events(book, asked)?, asked, session, book),
     };
-    Ok(Found { told, left: session.left_private() })
+    Ok(Found { told, lacks_private: book.lacks_private })
 }
 /// An answer without events, with what of the recording could hide them
 fn with_blind(answer: super::events::Answer, asked: &Asked, session: &Session, book: &Book) -> Making {
@@ -150,16 +150,21 @@ fn with_blind(answer: super::events::Answer, asked: &Asked, session: &Session, b
     answer.told.some("could_hide", hides)
 }
 
+/// A person can hide a site while a long answer is made.
+fn as_before(before: &Rights, now: &Rights) -> Result<(), String> {
+    match now.hidden.iter().any(|site| !before.hidden.contains(site)) || (now.redacts && !before.redacts) {
+        true => Err(CHANGED.into()),
+        false => Ok(()),
+    }
+}
+
 impl Opener {
     /// The answer of one of these commands, as `result` of it
     pub fn answer(&self, command: Command, input: &Json) -> Result<Told, String> {
         let before = self.profile.rights()?;
         let answer = self.made(command, input, &before);
         // A site that was hidden at any time of it is hidden in all of it.
-        let now = self.profile.rights()?;
-        if now.hidden.iter().any(|site| !before.hidden.contains(site)) {
-            return Err(CHANGED.into());
-        }
+        as_before(&before, &self.profile.rights()?)?;
         answer
     }
     fn made(&self, command: Command, input: &Json, rights: &Rights) -> Result<Told, String> {
@@ -168,8 +173,8 @@ impl Opener {
             return Err(format!("{} can not hide contents and secrets here yet, so it tells nothing", command.name()));
         }
         let (found, evidence) = self.found(command, &source, &asked, &rights.hidden)?;
-        let is_left = found.left.pages + found.left.requests + found.left.cookies > 0;
-        let told = found.told.some("private_windows", is_left.then_some("left out, agents never see them"));
+        let private = found.lacks_private.then_some("left out, agents never see them");
+        let told = found.told.some("private_windows", private);
         let told = marked(told.object(), "");
         let Told::Object(fields) = told else { return Err("The answer has no fields".into()) };
         let told = shorter(Making(fields).add("evidence", evidence).object());
@@ -212,7 +217,27 @@ impl Opener {
                 told.all(blind.and_then(Result::ok).unwrap_or_default().0)
             }
         };
-        let left = self.known(&name, hidden).map(|opened| opened.session.left_private()).unwrap_or_default();
-        Ok((Found { told, left }, evidence))
+        Ok((Found { told, lacks_private: book.lacks_private }, evidence))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_answer_is_not_given_when_more_is_hidden_by_then() {
+        let rights = |hidden: &[&str], redacts| Rights {
+            level: Level::Read,
+            sites: Vec::new(),
+            hidden: hidden.iter().map(|site| site.to_string()).collect(),
+            redacts,
+        };
+        let before = rights(&["a.example"], false);
+        assert_eq!(as_before(&before, &before), Ok(()));
+        assert_eq!(as_before(&before, &rights(&[], false)), Ok(()));
+        for now in [rights(&["a.example", "b.example"], false), rights(&["b.example"], false), rights(&[], true)] {
+            assert!(as_before(&before, &now).is_err());
+        }
     }
 }

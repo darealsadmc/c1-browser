@@ -1,8 +1,9 @@
 // Asks the service and src/verbs.js the same about the same recordings, and compares the answers.
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { createInterface } from 'node:readline';
 import { harness } from '../src/verbs.js';
 import { program } from './built-service.js';
 
@@ -25,7 +26,27 @@ export function askService(store, questions) {
     .slice(0, -1)
     .map((line) => ({ took: Number.parseFloat(line), ...JSON.parse(line.slice(line.indexOf(' '))) }));
 }
-async function askHere(call, [name, input]) {
+/** The service as a program that stays. `ask(name, input)`: what it says to one question after the other. */
+export function serviceOf(store) {
+  const running = spawn(program, ['answers', store.dir, path.join(store.dir, 'profile')], {
+    stdio: ['pipe', 'pipe', 'inherit'],
+  });
+  const over = new Promise((done) => {
+    running.once('exit', done);
+  });
+  const lines = createInterface({ input: running.stdout })[Symbol.asyncIterator]();
+  const end = () => {
+    running.stdin.end();
+    return over;
+  };
+  const ask = async (name, input) => {
+    running.stdin.write(`${JSON.stringify({ name, input })}\n`);
+    const { value } = await lines.next();
+    return JSON.parse(value.slice(value.indexOf(' ')));
+  };
+  return { ask, end };
+}
+export async function askHere(call, [name, input]) {
   try {
     return { result: JSON.parse(JSON.stringify(await call(name, { ...input }))) };
   } catch (e) {
@@ -46,7 +67,9 @@ const withoutEnds = (answer) => {
 // JavaScript also counts the modules of hidden sites and private windows there.
 const SILENT = 'WebAssembly modules of which no call was recorded';
 // The recording of a saved session can hold events that the session lacks. JavaScript counts all and shows some.
-const compared = (answer) => {
+// The words after this are those of the JavaScript engine.
+const AFTER_THIS = /(was not understood: )(?:[^"\\]|\\.)*"/g;
+export const compared = (answer) => {
   const { result } = withoutEnds(answer);
   if (!result) return answer;
   const spots = (list) => {
@@ -56,7 +79,7 @@ const compared = (answer) => {
   const { cannot_tell: cannot, could_hide: could, ...others } = result;
   const shown = { ...(cannot && { cannot_tell: spots(cannot) }), ...(could && { could_hide: spots(could) }) };
   const list = Array.isArray(others.events) && { events: others.events.filter(({ event }) => event !== undefined) };
-  return { ...others, ...shown, ...list };
+  return JSON.parse(JSON.stringify({ ...others, ...shown, ...list }).replace(AFTER_THIS, '$1"'));
 };
 
 const KINDS = ['take', 'send', 'store', 'message', 'wasm', 'run', 'agent', 'pause'];

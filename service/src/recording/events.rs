@@ -1,10 +1,9 @@
 //! A list of single events.
 
-use super::words::{line, place, said};
+use super::words::{line, searched};
 use super::{holds, Book, Row};
 use crate::told::{Making, Told};
 use c1_core::recording::text::Text;
-use c1_core::text;
 use std::cmp::Ordering;
 
 pub struct Asked {
@@ -34,10 +33,11 @@ pub fn events(book: &Book, asked: &Asked) -> Result<Answer, String> {
     let pages = book.numbers();
     let page_of = |row: &Row| row.page.as_ref().and_then(|page| pages.get(page)).copied();
     let low = asked.text.as_ref().map(Text::lower);
-    let fits = |row: &&Row| {
+    let mut words = Vec::new();
+    let mut fits = |row: &&Row| {
         asked.kind.as_ref().is_none_or(|kind| row.what.kind() == kind)
             && asked.page.is_none_or(|page| page_of(row) == Some(page))
-            && low.as_ref().is_none_or(|low| holds(&searched(row).lower(), low))
+            && low.as_ref().is_none_or(|low| holds(&searched(row, &mut words), low.bytes()))
     };
     let mut rows: Vec<&Row> = book.rows.iter().collect();
     if !book.is_live && !rows.is_sorted_by(|a, b| by_time(a, b) != Ordering::Greater) {
@@ -73,9 +73,4 @@ pub fn events(book: &Book, asked: &Asked) -> Result<Answer, String> {
     });
     let told = Making::default().add("total", total).add("events", lines.collect::<Vec<_>>());
     Ok(Answer { total, told: told.some("more", last.map(|event| format!("after: {event}"))) })
-}
-/// Everything in which a text is looked for
-fn searched(row: &Row) -> Text {
-    let who = place(&row.who).unwrap_or_else(|| "null".into());
-    text![said(row), " ", who, " ", row.worker.clone().unwrap_or_default()]
 }

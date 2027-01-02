@@ -154,12 +154,14 @@ pub(super) fn book_of(
 ) -> Book {
     let scripts = session.scripts().iter().filter(|script| !script.is_veiled);
     let scripts = grouped(scripts.map(|script| (Cow::from(script.kind), ())));
+    let left = session.left_private();
     let pages = session.pages().map(|page| Page { id: page.id.clone(), url: page.url.clone(), title: None });
     Book {
         about,
         pages: pages.collect(),
         started,
         is_live,
+        lacks_private: left.pages + left.requests + left.cookies > 0,
         rows,
         scripts: scripts.into_iter().map(|(kind, list)| (kind, list.len())).collect(),
         gaps: blind::gaps(session, gaps),
@@ -217,13 +219,6 @@ impl Opener {
             return question(held(&self.running).look(hidden)?);
         }
         question(&*self.open(source, hidden)?)
-    }
-    /// A recording that is open already, so that it takes no time
-    pub fn known(&self, source: &str, hidden: &[String]) -> Option<Arc<Opened>> {
-        let key = key_of(&find(&self.store, source).ok()?, hidden).ok()?;
-        let slot = held(&self.kept).iter().find(|(one, _)| *one == key).map(|(_, slot)| slot.clone())?;
-        let opened = slot.try_lock().ok()?.clone();
-        opened
     }
     fn open(&self, source: &str, hidden: &[String]) -> Result<Arc<Opened>, String> {
         let found = find(&self.store, source)?;

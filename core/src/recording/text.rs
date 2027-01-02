@@ -32,6 +32,10 @@ impl Text {
     pub fn utf8(bytes: &[u8]) -> Text {
         Text(String::from_utf8_lossy(bytes).as_bytes().into())
     }
+    /// Out of parts that were put together with [`Part::put`]
+    pub fn wtf8(bytes: &[u8]) -> Text {
+        Text(bytes.into())
+    }
     pub fn bytes(&self) -> &[u8] {
         &self.0
     }

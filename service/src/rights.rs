@@ -119,10 +119,13 @@ const NO_ASKER: &str = "no asker";
 /// Agents never see these, whatever the person chose.
 const PRIVATE: [&str; 2] = ["private window", "sent in a private window"];
 
+pub fn is_private(place: &[String]) -> bool {
+    place.iter().any(|site| PRIVATE.contains(&site.as_str()))
+}
 /// The one decision about saved rows: whether an agent may be told nothing of this place while these sites are hidden.
 /// A place that was never written down is not told either, while a site is hidden.
 pub fn is_out(place: Option<&[String]>, hidden: &[String]) -> bool {
-    if place.is_some_and(|place| place.iter().any(|site| PRIVATE.contains(&site.as_str()))) {
+    if place.is_some_and(is_private) {
         return true;
     }
     let is_hidden = |site: &String| site == UNKNOWN || site == NO_ASKER || covers(hidden, site);
