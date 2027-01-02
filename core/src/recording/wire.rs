@@ -246,8 +246,8 @@ fn finish(task: Option<u64>, open: Open, error: u64) -> Finished {
                 other => {
                     is_unpacked = false;
                     // For a browser any other name is no packing either.
-                    let is_known_elsewhere = other.is_none() && (one.is("br") || one.is("zstd"));
-                    unknown_encoding = is_known_elsewhere.then(|| one.clone());
+                    let is_unknown = other.is_none() && (one.is("br") || one.is("zstd"));
+                    unknown_encoding = is_unknown.then(|| one.clone());
                     break;
                 }
             }

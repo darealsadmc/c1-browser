@@ -152,9 +152,9 @@ test('an answer is unpacked as Node does it, also a damaged one', { skip }, () =
   compare([{ name: 'packed answers', files: [answering([...all, ...damaged])] }]);
 });
 
-test('an answer that can not be unpacked here is said, so that somebody else tells its size', { skip }, () => {
+test('an answer that can not be unpacked here is named', { skip }, () => {
   const { unsure } = compare([{ name: 'br', files: [answering([['br', zlib.brotliCompressSync('hello')]])] }]);
-  assert.deepEqual(Object.values(unsure), [1]);
+  assert.deepEqual(unsure, { 'the answer of event 1 is packed with br, which is not unpacked here': 1 });
 });
 
 test('every error of the network has the same name', { skip }, () => {

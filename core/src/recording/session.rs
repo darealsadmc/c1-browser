@@ -289,8 +289,8 @@ struct State {
     raw_size: usize,
     room: Room,
     just_before: JustBefore,
-    /// Why not everything is known here as the program for the browser would know it
-    unsure: Option<&'static str>,
+    /// The first thing that is not known here as it has to be told
+    unsure: Option<String>,
 
     causes: Causes,
     hidden: Hidden,
@@ -958,8 +958,9 @@ impl State {
     fn finished(&mut self, done: Finished, at: f64, is_unfinished: bool, clock: Clock) {
         let Some(id) = self.sends.remove(&done.task) else { return };
         self.finished.push(id);
-        if done.unknown_encoding.is_some() {
-            self.unsure("an answer is packed in a way that cannot be unpacked here");
+        if let Some(how) = &done.unknown_encoding {
+            let how = String::from_utf8_lossy(how.bytes());
+            self.unsure.get_or_insert(format!("the answer of event {id} is packed with {how}, which is not unpacked here"));
         }
         let error = (done.error != 0).then(|| match net_errors::name_of(done.error) {
             Some(name) => text!["net::ERR_", name],
@@ -1385,7 +1386,7 @@ impl Host for State {
         &mut self.causes
     }
     fn unsure(&mut self, why: &'static str) {
-        self.unsure.get_or_insert(why);
+        self.unsure.get_or_insert(why.into());
     }
 }
 
@@ -1513,9 +1514,9 @@ impl Session {
         let now = || self.ahead.reader.problems.iter().chain(self.engine.problems()).cloned().collect();
         self.ending.clone().unwrap_or_else(now)
     }
-    /// Why not everything here is known as it has to be told. Then another program must answer.
-    pub fn unsure(&self) -> Option<&'static str> {
-        self.state.unsure.or(self.state.hidden.is_unsure.then_some(UNSURE_ADDRESS))
+    /// Something that is not known here as it has to be told. Whoever answers has to say so instead of a guess.
+    pub fn unsure(&self) -> Option<&str> {
+        self.state.unsure.as_deref().or(self.state.hidden.is_unsure.then_some(UNSURE_ADDRESS))
     }
     pub fn count(&self) -> usize {
         self.state.items.len()

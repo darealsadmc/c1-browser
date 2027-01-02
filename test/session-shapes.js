@@ -151,7 +151,7 @@ function same(rust, script, where) {
 }
 /**
  * Each case is { name, files, piece, hidden, room }. Gives how much was compared: events, those that are left out, and
- * how many the core leaves to somebody else, by their reason.
+ * how many the core does not know for certain, by what it says.
  */
 export function compare(cases) {
   const found = asking(cases, (asked) => saysOf('sessions', asked));

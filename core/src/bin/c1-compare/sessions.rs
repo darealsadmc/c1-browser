@@ -1,7 +1,8 @@
 //! c1-compare sessions FILE: makes events and pages out of recordings, for test/core-session.test.js. Every line has
 //! `files`, the parts of one recording, `piece`, how many bytes are read at a time, `hidden`, the sites to leave out,
 //! `private`, whether private windows are left out, `date`, what the clock says, and `room` in bytes. It gets one line
-//! with everything a session says, in the shapes of src/session.js, or `error`.
+//! with everything a session says, in the shapes of src/session.js, or `error`. With `timed` it gets only how many
+//! events there are and how many ms it took to make them.
 
 use super::records::value;
 use super::{Told, DEEPEST};
@@ -15,6 +16,7 @@ use c1_core::recording::session::{Doing, Item, Room, Send, Session};
 use c1_core::recording::text::Text;
 use c1_core::recording::who::{Step, Who};
 use c1_core::recording::Clock;
+use std::time::Instant;
 
 /// A JSON object in the making. What is nothing is left out.
 #[derive(Default)]
@@ -257,6 +259,7 @@ fn read(line: &Json) -> Told<Result<String, String>> {
     let clock = Clock { date, steady: 0.0 };
     let mut session = Session::new(&hidden, matches!(line.get("private"), Some(Json::Bool(true))), room);
     let (mut batches, mut changed) = (Batches::default(), Vec::new());
+    let begun = Instant::now();
     for (n, file) in get("files")?.list().ok_or("no list")?.iter().enumerate() {
         let bytes = std::fs::read(file.text().ok_or("no name of a file")?).map_err(|e| e.to_string())?;
         if n > 0 {
@@ -279,6 +282,10 @@ fn read(line: &Json) -> Told<Result<String, String>> {
     match session.end(clock) {
         Ok(ids) => changed.push(list(ids.iter().map(usize::to_string))),
         Err(why) => return Ok(Err(why)),
+    }
+    if line.get("timed").is_some() {
+        let ms = begun.elapsed().as_secs_f64() * 1e3;
+        return Ok(Ok(Fields::default().add("count", session.count().to_string()).add("ms", number(ms)).end()));
     }
     Ok(Ok(all_of(&session, &changed)))
 }
