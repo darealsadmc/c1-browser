@@ -201,7 +201,8 @@ test(
         of('scrolling').reads.some((r) => r.field === 'WheelEvent.deltaY'),
     );
     const x = of('mouse').reads.find((r) => r.field === 'MouseEvent.clientX');
-    assert.ok(x.at_least >= 2048 && x.at_least <= 3000, `${x.at_least}`);
+    // 50 values, 60 times each: the last one written of each is the 32nd. This way of watching leaves out the rest.
+    assert.ok(x.at_least >= 1600 && x.at_least <= 3000, `${x.at_least}`);
     assert.equal(x.values, 50);
     assert.match(x.by[0], /^onMove /);
     assert.equal(of('mouse').reads.find((r) => r.field === 'MouseEvent.clientY').values, 1);

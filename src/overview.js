@@ -3,7 +3,7 @@ import { FOLDED, foldChain } from './fold-chain.js';
 import { separate } from './comments.js';
 import { callersOf } from './callers.js';
 import { isOurs } from './cause.js';
-import { differentIn, failuresSaid } from './counts.js';
+import { allCallsIn, differentIn, failuresSaid } from './counts.js';
 import { show } from './engine.js';
 import { TOOK_AWAY, listenedFor } from './listeners.js';
 import { answerOf, errorOf } from './names.js';
@@ -316,7 +316,7 @@ export function sensorsOf({ pages, items }, different = differentIn) {
               const lines = new Map(),
                 read = l.filter((x) => x.how !== 'kept reading'),
                 total = Math.max(0, ...l.filter((x) => x.how === 'kept reading').map((x) => x.count));
-              for (const x of read) lines.set(place(x.who), (lines.get(place(x.who)) ?? 0) + x.count);
+              for (const [line, xs] of Map.groupBy(read, (x) => place(x.who))) lines.set(line, allCallsIn(xs));
               const seen = [...lines.values()].reduce((a, b) => a + b, 0);
               return {
                 field,

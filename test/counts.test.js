@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { allCallsIn, callsIn, newCalls, Totals } from '../src/counts.js';
 import { EngineItems } from '../src/engine.js';
+import { sensorsOf } from '../src/overview.js';
 import { Session } from '../src/session.js';
 import { slice } from '../src/slice.js';
 import { Recording } from './write-recording.js';
@@ -79,7 +80,7 @@ test('every cut gives the same events and the same numbers', () => {
 const varint = (n) => (n < 128 ? [n] : [(n & 127) | 128, ...varint(Math.floor(n / 128))]);
 const packed = (...pairs) => Buffer.from(pairs.flat().flatMap(varint));
 const FRAME = '1'.repeat(32);
-function page({ flags = 1, counting = 0, lastCounts = true, end = true } = {}) {
+function page({ flags = 1, counting = 0, lastCounts = true, end = true, api = ['Screen', 'get width'] } = {}) {
   const r = new Recording();
   let sequence = 0;
   const add = (kind, fields, more) => {
@@ -90,13 +91,9 @@ function page({ flags = 1, counting = 0, lastCounts = true, end = true } = {}) {
   add('StreamBegin', { version: 1, type: 'page', result: 1, flags }, { at: 1, realm: 0 });
   add('RealmBegin', { url: 'https://a.example/', frame: FRAME, top: FRAME }, { at: 1 });
   add('ScriptSeen', { script: 1, url: 'https://a.example/a.js' }, { at: 1 });
+  const what = { api: api[0], name: api[1], stack: [{ script: 1, line: 3, column: 1 }] };
   const read = (total, before, at) =>
-    add(
-      'ApiCall',
-      // prettier-ignore
-      { api: 'Screen', name: 'get width', total, count: total, before: before || undefined, value: 1920, stack: [{ script: 1, line: 3, column: 1 }] },
-      { at },
-    );
+    add('ApiCall', { ...what, total, count: total, before: before || undefined, value: 1920 }, { at });
   let last;
   for (let n = 1; n <= 64; n *= 2) last = read(n, n === 1 ? 0 : n / 2, 10 + n / 64);
   if (flags) add('Counts', { offset: 1e9, total: packed([last, 100]), count: packed([last, 100]) }, { at: 1010 });
@@ -126,6 +123,14 @@ test('last numbers make the counters exact, also for the line that called', () =
   assert.equal(callsIn(items), 64 + 28, 'an event alone stands for the calls until it was written');
   assert.equal(allCallsIn(items), 130);
   assert.equal(items.filter((i) => i.kind === 'take').length, 8, 'last numbers are no events');
+});
+
+test('the map of sensors counts with the last numbers too', () => {
+  const { session } = seen(page({ api: ['MouseEvent', 'get clientX'] }));
+  const [{ sensors }] = sensorsOf({ pages: [], items: session.items }).pages;
+  const [read] = sensors[0].reads;
+  assert.deepEqual([read.field, read.at_least], ['MouseEvent.clientX', 130]);
+  assert.match(JSON.stringify(read.by), /\(130\)/);
 });
 
 test('a stretch of time that cuts a second only says at least', () => {
