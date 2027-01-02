@@ -52,6 +52,7 @@ export const PLACES = [
   },
   { view: 'API', list: '[data-grid="api"]' },
   { view: 'Fingerprint', list: '[data-grid="questions"]' },
+  { view: 'Console', list: '[data-grid="console"]' },
   { view: 'Diff', list: '[data-grid="runs"]', isFixed: true },
   {
     view: 'Search',

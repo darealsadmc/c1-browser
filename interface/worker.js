@@ -19,6 +19,7 @@ import { partyOf } from './parties.js';
 import { firstSites, fromKept } from './recordings.js';
 import { unpackLater } from './platform.js';
 import { Places } from './places.js';
+import { valueOf as logged } from './console-lines.js';
 import { Reader } from './reader.js';
 import { waysOut } from './probes.js';
 import { readInside } from './read-inside.js';
@@ -366,6 +367,12 @@ const answers = {
       new Map(sameText(session.scripts, session.scripts[id]).map((s) => [s.id, new Places(s.source, s)])),
     ),
   mark: ({ id }) => ({ mark: session.raws.get(id)?.mark }),
+  // The values of a line of the console, as trees.
+  logged({ id }) {
+    const raw = session.raws.get(id);
+    if (!raw?.places) return { error: 'The values had to make room for newer ones' };
+    return { values: raw.args.map((value, n) => logged(value, raw.kinds[n])), places: raw.places };
+  },
   // The browser writes the answer into the recording, so it comes a moment after the question.
   async looked({ id }) {
     for (let tries = 0; tries < 50 && !session.looked.has(id); tries++)

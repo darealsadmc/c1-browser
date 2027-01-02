@@ -56,6 +56,7 @@ Dense tables, exact names, no explaining sentences: C1 is a tool for people who 
 | Trace | an event in order. The same call from the same place again is one row with a number |
 | VM | an instruction of the VM in a recording with every step of V8, a line of its code, or a value it held at a step |
 | Fingerprint | a question to the browser, by surface, with where the answer went. Pictures of canvases stand above |
+| Console | a line that a page, frame or worker wrote, or an error nobody caught: level, text, how often in a row, and the code that wrote it as a link. Opens its values as a tree, as they were then |
 | Diff | a call, request or message that two runs of a page do not have in common: other values, or only in one of them |
 | Search | a place that holds a text, a `/pattern/` or bytes (`hex:0061736d`): a line of code, a call, a request, a message, a cookie. Says how the page got it there, and which place had it first |
 | Chat | a step of the agent inside ([AGENTS.md](AGENTS.md)), between what was asked and what it answered. What it names opens with a click |

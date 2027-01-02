@@ -52,6 +52,7 @@ import { stretchBar, stretchDiff } from './stretches.js';
 import { Course, opcodesByName, placeSaid, tracerView } from './tracer-view.js';
 import { BytesView } from './bytes-view.js';
 import { Sources, sourcesOf, termFor } from './pins.js';
+import { consoleLines } from './console-view.js';
 import { mutedButton, sourceBar, sourceMenu } from './source-bar.js';
 import { FilterPanel } from './filter-panel.js';
 import { RequestColumns } from './request-columns.js';
@@ -118,6 +119,7 @@ const app = {
     head: null,
     query: '',
     kind: '',
+    level: '',
     show: 'all',
     part: 'scripts',
     lines: 'script',
@@ -401,6 +403,7 @@ const OF_PLACE = [
   'part',
   'lines',
   'kind',
+  'level',
   'how',
   'focus',
   'surface',
@@ -834,7 +837,7 @@ function chosenItems() {
   const stored = stockHere();
   const { start, end } = stored;
   // The network and the page are recorded apart, so their records do not arrive in order.
-  const mine = tab === 'Trace' || tab === 'Network' ? stored.inOrder : stored.items;
+  const mine = ['Trace', 'Network', 'Console'].includes(tab) ? stored.inOrder : stored.items;
   const [from, to] = span === 'drag' ? range : [Number(span) ? Math.max(start, end - span) : start, end];
   putInside(insideOf(query));
   const fits = filterOf(query);
@@ -1596,6 +1599,7 @@ function drawView() {
       Scripts: scripts,
       Execution: execution,
       Trace: trace,
+      Console: consoleLines,
       Timeline: () => timeline(app, list, { from, to }),
       Fingerprint: () => fingerprint(app, surfaced),
     }[tab](app, list),
@@ -1603,7 +1607,7 @@ function drawView() {
   if (tab === 'Fingerprint') hangPictures(app, view.querySelector('.pictures'), surfaced.data?.pictures ?? []);
   if (tab === 'Execution') hangGraph(app, view.querySelector('.graph-box'));
   // Somebody at the end of a list follows it.
-  if (atEnd && ['Trace', 'Network'].includes(tab)) listEnd.follow();
+  if (atEnd && ['Trace', 'Network', 'Console'].includes(tab)) listEnd.follow();
   if (tab === 'Trace' && app.state.head !== seen)
     reveal(
       'trace',

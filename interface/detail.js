@@ -26,13 +26,15 @@ import {
   valueOf,
 } from './format.js';
 import { BodyView } from './body-view.js';
+import { showLogged } from './console-view.js';
 import { headOf, packedFields } from './packed-fields.js';
 import { requestView } from './request-view.js';
 import { KIND } from './tokens.js';
 
 const facts = (item, start) => ({
   url: item.url && item.kind === 'send' ? item.url.slice(0, 2000) : undefined,
-  value: item.kind === 'store' ? undefined : valueOf(item),
+  value: ['store', 'console'].includes(item.kind) ? undefined : valueOf(item),
+  level: item.level,
   args: item.args?.length ? item.args.map(String).join(', ') : undefined,
   category: item.group,
   module: item.module,
@@ -618,7 +620,8 @@ export function detail(box, item, { app, ask, choose, item: byId, close }) {
         ),
     );
   if (item.kind === 'crash') went.replaceChildren(...lastDeed(byId(item.last), item.maybeLater, choose));
-  if (['run', 'pause', 'wasm', 'crash'].includes(item.kind)) return;
+  if (item.kind === 'console') showLogged(went, item, { app, ask, section });
+  if (['run', 'pause', 'wasm', 'crash', 'console'].includes(item.kind)) return;
   ask({ ask: 'flows', id: item.id }).then((f) => {
     if (f.error) return;
     const found = flows(f, { item: byId, choose });

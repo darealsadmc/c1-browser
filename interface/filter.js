@@ -26,6 +26,7 @@ function errorsOf(i) {
 const FIELDS = {
   op: (i) => opOf(i),
   kind: (i) => i.kind,
+  level: (i) => i.level ?? '',
   api: (i) => (i.kind === 'take' ? reading(i) : ''),
   value: valueOf,
   args: (i) => i.args?.join(' ') ?? '',

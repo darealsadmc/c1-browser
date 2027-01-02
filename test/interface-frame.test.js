@@ -23,7 +23,7 @@ test('the lines around a table and its chosen row', { skip, timeout: 90_000 }, a
   for (const [selector, pixels] of [['.toolbar', 30], ['.head', 24], ['.row', 24], ['body > footer', 24], ['body > header', 90]])
     assert.equal(await c1(height(selector)), pixels, selector); // prettier-ignore
 
-  for (const [view, rows] of [['Network', 121], ['Trace', 602]]) {
+  for (const [view, rows] of [['Network', 121], ['Trace', 692]]) {
     await click(the('#tabs button', view));
     await until(`the rows of ${view}`, place(c1), (s) => s.includes(`${rows}`));
     await click(the('#view .row:nth-child(4) > :nth-child(3)'));

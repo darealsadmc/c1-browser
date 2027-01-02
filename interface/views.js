@@ -900,7 +900,7 @@ export function scripts(app, items) {
 
 // --- Trace
 // The same call from the same place again and again, such as a script that asks for the time, is one row.
-const ALONE = ['send', 'store', 'pause', 'crash', 'agent'];
+const ALONE = ['send', 'store', 'pause', 'crash', 'agent', 'console'];
 function fold(items, isWanted) {
   const rows = [];
   let row;

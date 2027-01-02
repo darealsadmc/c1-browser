@@ -12,7 +12,10 @@ const pad = (n) => String(n).padStart(3, '0');
 
 export const COUNTS = { requests: 121, hosts: 21, scripts: 71, cookies: 40, wasm: 60, deeds: 80, functions: 500 };
 const codeOf = (name, count) => list(count, (n) => `function ${name}${n}(a) {\n  return a + ${n};\n}`).join('\n');
+const LINES = 90; // Of the console
 export const CODE = codeOf('step', COUNTS.functions);
+
+const METHODS = ['log', 'warn', 'error', 'info', 'debug'];
 
 // Two or three real names of each kind, so that every surface has questions.
 const ASKED = [
@@ -66,6 +69,8 @@ function secondVisit(site) {
     site.wasm(from(n % 9), `mix${pad(n)}`, [i32(n), i32(2)], { results: [i32(n + 2)], function: n + 1 });
   for (let n = 0; n < COUNTS.deeds; n++)
     site.add('AgentDid', { name: 'step', value: JSON.stringify({ tool: 'events', note: `looked at ${pad(n)}` }), frame: 'FRAME1' }, BROWSER); // prettier-ignore
+  for (let n = 0; n < LINES; n++)
+    site.log(from(n % 90), METHODS[n % METHODS.length], [`line ${pad(n)} of the page`, { k: 'object', c: 'Object', p: [['n', n]] }]); // prettier-ignore
   return from;
 }
 
@@ -81,6 +86,7 @@ export function fullVisit() {
     site.read(from(n % 90), 'WebGLRenderingContext', 'getParameter', `late ${n}`, { args: [i32(9000 + n)] });
     site.request(from(n % 90), `https://late.example/more${pad(n)}`, { answer: 'ok' });
     site.cookie(from(n % 90), `late${pad(n)}=x; path=/`);
+    site.log(from(n % 90), 'log', [`late line ${pad(n)}`]);
     site.wasm(from(1), `late${pad(n)}`, [i32(n)], { function: 900 + n });
     site.add(
       'AgentDid',

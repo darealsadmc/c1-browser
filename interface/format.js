@@ -2,7 +2,7 @@
 // nearly every text here was written by the site being studied. Each has a lane in the timeline.
 export const KINDS = { run: 'CPU', take: 'API', send: 'Network', store: 'Cookies', message: 'Messages' };
 // These are only events.
-export const OTHER_KINDS = { wasm: 'WASM', pause: 'Breaks', crash: 'Crashes', agent: 'Agent' };
+export const OTHER_KINDS = { wasm: 'WASM', pause: 'Breaks', crash: 'Crashes', agent: 'Agent', console: 'Console' };
 
 export function el(tag, props = {}, ...children) {
   const node = document.createElement(tag);

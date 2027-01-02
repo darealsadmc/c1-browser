@@ -6,7 +6,7 @@ export const GROUPS = {
   Evidence: [
     ['Overview'],
     ['Network', 'Scripts', 'Code', 'Execution', 'Trace', 'Timeline', 'VM'],
-    ['API', 'Fingerprint'],
+    ['API', 'Fingerprint', 'Console'],
     ['Diff', 'Search'],
     ['Recordings'],
   ],
@@ -27,6 +27,7 @@ const ICONS = {
   Trace: 'M2 3.5h1.5M6 3.5h8M2 8h1.5M6 8h5M2 12.5h1.5M6 12.5h7',
   Timeline: 'M1.5 3.5H8M5 8h7M9 12.5h5.5M1.5 8h1M1.5 12.5h1M5 12.5h1M11 3.5h1',
   VM: 'M4.5 4.5h7v7h-7zM6.5 1.5v3M9.5 1.5v3M6.5 11.5v3M9.5 11.5v3M1.5 6.5h3M1.5 9.5h3M11.5 6.5h3M11.5 9.5h3',
+  Console: 'M1.5 2.5h13v11h-13zM4 6l2.5 2.2L4 10.4M8.5 10.5H12',
   Diff: 'M5 2.5v6M2 5.5h6M8.5 12.5H14',
   Search: 'M11 6.7a4.3 4.3 0 1 1-8.6 0 4.3 4.3 0 0 1 8.6 0M9.9 9.9l4 4',
   Recordings: 'M1.5 3.5h4.5l1.5 2h7v7.5h-13z',
