@@ -593,15 +593,19 @@ async function watched(
       },
     ]);
   }
+  // A record can be read up to SILENT after it was written, so a change that nobody has explained waits longer.
+  function showUnexplained(until = Infinity) {
+    for (const [k, i] of unexplained) {
+      const isKnown = engine.cookies.has(i.name);
+      if (!isKnown && i.at > until) continue;
+      unexplained.delete(k);
+      if (!isKnown) add(i);
+    }
+  }
   async function readCookies() {
-    // The recorder's file runs up to 50 ms behind, so a change nobody has explained gets one more round before it is
-    // shown.
     if (engine) {
       readRecorder();
-      for (const [k, i] of unexplained) {
-        unexplained.delete(k);
-        if (!engine.cookies.has(i.name)) add(i);
-      }
+      showUnexplained(Date.now() - 2 * SILENT);
     }
     for (const c of (await cdp.send('Storage.getCookies')).cookies) {
       const k = cookieKey(c);
@@ -824,6 +828,7 @@ async function watched(
       );
     if (engine) {
       readRecorder();
+      showUnexplained();
       for (const p of engine.problems) problems.set(`recorder: ${p}`, 1);
     }
     if (!store) {
