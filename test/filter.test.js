@@ -5,7 +5,7 @@ import test from 'node:test';
 import { pageModule } from './page-files.js';
 
 const { asCurl, asFetch, dump } = await pageModule('copy.js');
-const { filterOf, insideOf, only, termsOf } = await pageModule('filter.js');
+const { filterOf, insideOf, isCounted, only, termsOf } = await pageModule('filter.js');
 const { spot } = await pageModule('format.js');
 const { setGiven } = await pageModule('names.js');
 
@@ -263,4 +263,13 @@ test('a copied fetch keeps headers of one name and every character', () => {
   assert.doesNotMatch(code, /[\x7f-\x9f\u2028-\u202e]/);
   const [, options] = new Function('fetch', `return ${code.replace(/^await /, '').replace(/;$/, '')}`)((...all) => all);
   assert.deepEqual([options.headers, options.body], [sentHeaders, '\x7f\u2028']);
+});
+
+test('the counter is asked only for what it knows, and a long word is no work', () => {
+  for (const query of ['', 'api:canvas', '-api:"a b" pid:1 ', ' world:main  worker:2'])
+    assert.ok(isCounted(query), query);
+  for (const query of ['canvas', 'api:a x', 'script:3', 'api:"a b']) assert.ok(!isCounted(query), query);
+  const began = performance.now();
+  assert.ok(!isCounted(`${'api:!'.repeat(28)}a x`));
+  assert.ok(performance.now() - began < 200);
 });

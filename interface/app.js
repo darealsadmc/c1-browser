@@ -11,7 +11,7 @@ import { isSampled } from './counts.js';
 import { Columns } from './columns.js';
 import { apiDetail, detail, scriptDetail } from './detail.js';
 import { execution } from './execution-view.js';
-import { filterOf, insideOf, only as term, termsOf } from './filter.js';
+import { filterOf, insideOf, isCounted, only as term, termsOf } from './filter.js';
 import { fingerprint, hangPictures } from './fingerprint-view.js';
 import { keptTable } from './kept.js';
 import { diffView, runDetail } from './diff-view.js';
@@ -797,10 +797,8 @@ app.narrowed = () =>
   UNFILTERED.includes(app.state.tab)
     ? ''
     : [wanted() && `filter ${wanted()}`, app.state.tab !== 'Diff' && timeSaid()].filter(Boolean).join(', ');
-// The recorder's own counter knows the API, thread and world of a call, but not who made it.
-const COUNTED = /^\s*(-?(api|cat|pid|worker|world):("[^"]*"|\S+)\s*)*$/;
 function countCalls(query, fits, mine, [from, to]) {
-  if (!COUNTED.test(query)) return null;
+  if (!isCounted(query)) return null;
   const out = new Map();
   for (const t of totals) {
     if (!mine(t) || t.at < from - 100 || t.at > to || (query && !fits({ ...t, kind: 'take', how: 'counted' }, 0)))

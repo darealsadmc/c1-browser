@@ -167,3 +167,7 @@ export function filterOf(query) {
 }
 // What the filter field has to hold so that only `value` of this field is left.
 export const only = (name, value) => `${name}:${/\s/.test(value) ? quoted(`=${value}`) : `=${value}`}`;
+// The recorder's own counter knows the API, thread and world of a call, but not who made it. A space has to stand
+// between two terms here: without that, one long word could be split in endlessly many ways.
+const COUNTED = /^\s*(-?(api|cat|pid|worker|world):("[^"]*"|\S+)(\s+|$))*$/;
+export const isCounted = (query) => COUNTED.test(query);

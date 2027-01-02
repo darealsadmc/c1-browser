@@ -21,7 +21,9 @@ export function dress({ theme, styles } = {}) {
   for (const [name, v] of Object.entries(styles?.variables ?? {}))
     if (name.startsWith('--') && v) document.documentElement.style.setProperty(name, v);
 }
+// Without the names every object has, such as `constructor`: the names come from the chat.
 const heard = {
+  __proto__: null,
   'ui/notifications/tool-input': (p) => {
     given = p.arguments ?? {};
   },
@@ -46,7 +48,7 @@ export function tell(text) {
   $('note').textContent = text;
   $('note').hidden = !text;
 }
-export const VIEWS = {}; // Name of a view -> what draws it
+export const VIEWS = { __proto__: null }; // Name of a view -> what draws it
 function take({ structuredContent, isError, content, _meta: meta }) {
   if (isError || !structuredContent) {
     tell(isError ? 'C1 could not answer. The chat says why.' : textOf(content?.[0]) || 'There is nothing to show.');
