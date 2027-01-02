@@ -1,14 +1,19 @@
 //! A list of single events.
 
+use super::filtered::Line;
 use super::words::{line, searched};
 use super::{holds, Book, Row};
+use crate::filter::Filter;
 use crate::told::{Making, Told};
 use c1_core::recording::text::Text;
 use std::cmp::Ordering;
 
 pub struct Asked {
     pub kind: Option<String>,
+    /// Looked for as it stands in the whole event
     pub text: Option<Text>,
+    /// Words with fields, quotes, patterns or a minus
+    pub filter: Option<Filter>,
     pub page: Option<usize>,
     pub after: f64,
     pub limit: usize,
@@ -34,10 +39,14 @@ pub fn events(book: &Book, asked: &Asked) -> Result<Answer, String> {
     let page_of = |row: &Row| row.page.as_ref().and_then(|page| pages.get(page)).copied();
     let low = asked.text.as_ref().map(Text::lower);
     let mut words = Vec::new();
-    let mut fits = |row: &&Row| {
-        asked.kind.as_ref().is_none_or(|kind| row.what.kind() == kind)
+    let mut fits = |row: &Row| -> Result<bool, String> {
+        let is_asked = asked.kind.as_ref().is_none_or(|kind| row.what.kind() == kind)
             && asked.page.is_none_or(|page| page_of(row) == Some(page))
-            && low.as_ref().is_none_or(|low| holds(&searched(row, &mut words), low.bytes()))
+            && low.as_ref().is_none_or(|low| holds(&searched(row, &mut words), low.bytes()));
+        match &asked.filter {
+            Some(filter) if is_asked => filter.fits(&Line { row, started: book.started }, &mut words),
+            _ => Ok(is_asked),
+        }
     };
     let mut rows: Vec<&Row> = book.rows.iter().collect();
     if !book.is_live && !rows.is_sorted_by(|a, b| by_time(a, b) != Ordering::Greater) {
@@ -50,7 +59,10 @@ pub fn events(book: &Book, asked: &Asked) -> Result<Answer, String> {
         false => rows.iter().position(|row| row.event == Some(asked.after)),
     };
     let (mut total, mut shown, mut is_more) = (0, Vec::new(), false);
-    for (n, row) in rows.into_iter().enumerate().filter(|(_, row)| fits(row)) {
+    for (n, row) in rows.into_iter().enumerate() {
+        if !fits(row)? {
+            continue;
+        }
         total += 1;
         let is_behind = match from {
             Some(from) => n > from,

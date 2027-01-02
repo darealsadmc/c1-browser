@@ -1,8 +1,8 @@
 //! The filters of the page, for every list that somebody asks for: `host:cloudflare status:4xx -type:font /pattern/`.
 //!
 //! Words must all fit, and a minus excludes. `interface/filter.js` says what each of them means, and both give the same
-//! answers. One thing differs: a name that is not known is refused here, because whoever asks sees no colour in a field
-//! and would take 0 for an answer.
+//! answers. Two things differ: a name that is not known is refused here, because whoever asks sees no colour in a field
+//! and would take 0 for an answer. And a word without a name is looked for in what an agent is told of the row.
 
 use c1_core::regexp::RegExp;
 
@@ -27,14 +27,19 @@ pub trait Row {
     fn texts(&self, name: &str) -> Vec<String>;
     /// One of NUMBERS, or `script` and `error`, which have a number beside their text
     fn number(&self, name: &str) -> Count;
+    /// Whether what the row shows holds this, in small letters. `room` is for putting it together.
+    fn says(&self, low: &str, room: &mut Vec<u8>) -> bool;
 }
 
 enum Test {
+    /// In all that the row shows
+    Says(String),
     Has(&'static str, Vec<String>),
     Exactly(&'static str, String),
     Any(&'static str),
     Number(&'static str, Vec<Range>),
-    Pattern(Box<RegExp>),
+    /// With a text that stands in all that it finds, in small letters, because looking for that is quick
+    Pattern(Box<RegExp>, String),
 }
 enum Range {
     Unknown,
@@ -55,15 +60,27 @@ impl Filter {
     /// The words of a filter, or what is wrong with one of them
     pub fn read(query: &str) -> Result<Filter, String> {
         let words = words_of(query).into_iter();
-        words.map(|word| Ok((word.is_not, test_of(&word)?))).collect::<Result<_, _>>().map(Filter)
+        let mut all: Vec<_> = words.map(|word| Ok((word.is_not, test_of(&word)?))).collect::<Result<_, String>>()?;
+        // What takes long comes last. All of them must fit, so the order changes no answer.
+        all.sort_by_key(|(_, test)| matches!(test, Test::Says(_)) as u8 + 2 * matches!(test, Test::Pattern(..)) as u8);
+        Ok(Filter(all))
     }
-    pub fn is_empty(&self) -> bool {
-        self.0.is_empty()
+    /// The fields it asks for
+    pub fn names(&self) -> impl Iterator<Item = &'static str> + '_ {
+        self.0.iter().filter_map(|(_, test)| match test {
+            Test::Has(name, _) | Test::Exactly(name, _) | Test::Any(name) | Test::Number(name, _) => Some(*name),
+            Test::Says(_) | Test::Pattern(..) => None,
+        })
+    }
+    /// Only words as anybody writes them: no field, minus, quotes or pattern
+    pub fn is_plain(query: &str) -> bool {
+        let of_none = |word: &Word| matches!(test_of(word), Ok(Test::Says(_)));
+        words_of(query).iter().all(|word| !word.is_not && !word.is_text && of_none(word))
     }
     /// An error is a pattern that takes too long on this row.
-    pub fn fits(&self, row: &impl Row) -> Result<bool, String> {
+    pub fn fits(&self, row: &impl Row, room: &mut Vec<u8>) -> Result<bool, String> {
         for (is_not, test) in &self.0 {
-            if test.fits(row)? == *is_not {
+            if test.fits(row, room)? == *is_not {
                 return Ok(false);
             }
         }
@@ -72,8 +89,9 @@ impl Filter {
 }
 
 impl Test {
-    fn fits(&self, row: &impl Row) -> Result<bool, String> {
+    fn fits(&self, row: &impl Row, room: &mut Vec<u8>) -> Result<bool, String> {
         Ok(match self {
+            Test::Says(low) => row.says(low, room),
             Test::Has(name, wanted) => {
                 let texts: Vec<String> = row.texts(name).iter().map(|text| text.to_lowercase()).collect();
                 wanted.iter().any(|one| texts.iter().any(|text| has(text, one)))
@@ -84,7 +102,8 @@ impl Test {
                 let number = row.number(name);
                 ranges.iter().any(|range| range.holds(number))
             }
-            Test::Pattern(pattern) => {
+            Test::Pattern(_, part) if !part.is_empty() && !row.says(part, room) => false,
+            Test::Pattern(pattern, _) => {
                 let said: Vec<u16> = row.texts("said").join("\n").encode_utf16().collect();
                 let found = pattern.exec(&said, 0).map_err(|_| "This pattern takes too long. Use a simpler one")?;
                 found.is_some()
@@ -204,24 +223,24 @@ fn pattern_end(all: &[char]) -> Option<usize> {
 fn test_of(word: &Word) -> Result<Test, String> {
     let small = || word.text.to_lowercase();
     if word.is_text {
-        return Ok(Test::Has("said", vec![small()]));
+        return Ok(Test::Says(small()));
     }
     if let Some(inside) = word.text.strip_prefix('/').and_then(|text| text.strip_suffix('/')).filter(|s| !s.is_empty())
     {
         let source: Vec<u16> = inside.encode_utf16().collect();
         let pattern = RegExp::new(&source, "i").map_err(|why| format!("/{inside}/ is no pattern: {why:?}"))?;
-        return Ok(Test::Pattern(Box::new(pattern)));
+        return Ok(Test::Pattern(Box::new(pattern), part_of(inside)));
     }
     let letters = word.text.chars().take_while(char::is_ascii_lowercase).count();
     let (name, rest) = word.text.split_at(letters);
     let (is_exact, rest) = match (rest.strip_prefix("-is:"), rest.strip_prefix(':')) {
         (Some(rest), _) => (true, rest),
         (_, Some(rest)) => (false, rest),
-        _ => return Ok(Test::Has("said", vec![small()])),
+        _ => return Ok(Test::Says(small())),
     };
     // An address is a text like any other.
     if name.is_empty() || rest.is_empty() || rest.starts_with("//") {
-        return Ok(Test::Has("said", vec![small()]));
+        return Ok(Test::Says(small()));
     }
     let known = TEXTS.into_iter().find(|one| *one == name && name != "said");
     if let Some(number) = NUMBERS.into_iter().find(|one| *one == name && !is_exact) {
@@ -250,6 +269,43 @@ fn test_of(word: &Word) -> Result<Test, String> {
         }
         _ => Test::Has(field, vec![rest.to_lowercase()]),
     })
+}
+/// The longest text that everything has which this pattern finds, as far as that is plain to see
+fn part_of(pattern: &str) -> String {
+    let (mut best, mut part) = (String::new(), String::new());
+    let mut all = pattern.chars().peekable();
+    while let Some(c) = all.next() {
+        let letter = match c {
+            '|' | '(' | ')' => return String::new(),
+            '[' => {
+                while let Some(c) = all.next().filter(|c| *c != ']') {
+                    if c == '\\' {
+                        all.next();
+                    }
+                }
+                None
+            }
+            '\\' => match all.next() {
+                Some(c) if c.is_ascii_punctuation() => Some(c),
+                // Such as \x41 and \cA: what follows belongs to it.
+                Some(c) if !"bBdDsSwW".contains(c) => return String::new(),
+                _ => None,
+            },
+            '.' | '^' | '$' | '*' | '+' | '?' | '{' | '}' | ']' => None,
+            // Small and large letters are another matter outside of ASCII.
+            c => Some(c).filter(char::is_ascii),
+        };
+        let is_repeated = matches!(all.peek(), Some('*' | '?' | '{'));
+        part.extend(letter.filter(|_| !is_repeated).map(|c| c.to_ascii_lowercase()));
+        if c == '{' {
+            all.by_ref().find(|c| *c == '}');
+        }
+        if letter.is_none() || is_repeated || all.peek().is_none_or(|next| *next == '+') {
+            best = if part.len() > best.len() { std::mem::take(&mut part) } else { best };
+            part.clear();
+        }
+    }
+    best
 }
 fn is_digits(text: &str) -> bool {
     !text.is_empty() && text.bytes().all(|b| b.is_ascii_digit())
@@ -324,6 +380,9 @@ mod tests {
                 _ => Count::Never,
             }
         }
+        fn says(&self, low: &str, _: &mut Vec<u8>) -> bool {
+            self.texts("said")[0].contains(low)
+        }
     }
     fn requests() -> Vec<Request> {
         let ends = [
@@ -340,7 +399,7 @@ mod tests {
     }
     fn ids(query: &str) -> Vec<usize> {
         let filter = Filter::read(query).unwrap();
-        requests().into_iter().filter(|row| filter.fits(row).unwrap()).map(|row| row.0).collect()
+        requests().into_iter().filter(|row| filter.fits(row, &mut Vec::new()).unwrap()).map(|row| row.0).collect()
     }
 
     #[test]
@@ -383,6 +442,38 @@ mod tests {
         assert!(problem("/(/").contains("is no pattern"));
         assert!(problem("said:x").contains("No row has said:"));
         assert!(Filter::read("\"statsu:403\"").is_ok());
+    }
+    #[test]
+    fn a_pattern_has_a_part_that_must_be_there() {
+        for (pattern, part) in [
+            ("abc", "abc"),
+            (r"R\/99\d", "r/99"),
+            ("ab?cde", "cde"),
+            ("ab+c", "ab"),
+            ("ab*", "a"),
+            ("abc{0,2}d", "ab"),
+            ("a{0,5}", ""),
+            ("x[abc\\]d]yz", "yz"),
+            ("^ab.cde$", "cde"),
+            ("abc|d", ""),
+            ("(abc)?", ""),
+            (r"\x41bc", ""),
+            (r"\u0041bc", ""),
+            ("aéb", "a"),
+        ] {
+            assert_eq!(part_of(pattern), part, "{pattern}");
+        }
+    }
+    #[test]
+    fn words_as_anybody_writes_them_are_no_filter() {
+        for query in
+            ["GET https://a.example/x", "a  b", "{\"a\":1}", "it's", "a-b", "12:30", "Error: no", "", "- a", "/a"]
+        {
+            assert!(Filter::is_plain(query), "{query}");
+        }
+        for query in ["kind:send", "kid:send", "a -b", "\"a b\"", "/a/", "a host:b", "status:x", "/(/"] {
+            assert!(!Filter::is_plain(query), "{query}");
+        }
     }
     #[test]
     fn words_are_cut_as_in_the_page() {

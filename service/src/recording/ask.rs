@@ -1,10 +1,12 @@
 //! The commands `events` and `overview`: what an agent sends, and the whole answer it gets.
 
 use super::events::{events, Asked};
+use super::filtered::refusal;
 use super::live::LIVE;
 use super::open::{number_in, Opened, Opener};
 use super::shorter::shorter;
 use super::{blind, overview, Book};
+use crate::filter::Filter;
 use crate::json::Json;
 use crate::rights::{Level, Rights, CHANGED};
 use crate::told::{marked, Making, Told};
@@ -49,7 +51,7 @@ struct Question {
 /// What the command is asked with. An error says what to do next, because whoever reads it has nothing else to go by.
 fn understood(command: Command, input: &Json) -> Result<Question, String> {
     let Json::Object(fields) = input else { return Err("Arguments must be an object".into()) };
-    let mut asked = Asked { kind: None, text: None, page: None, after: 0.0, limit: 50 };
+    let mut asked = Asked { kind: None, text: None, filter: None, page: None, after: 0.0, limit: 50 };
     let (mut id, mut recording) = (None, None);
     let takes = match command {
         Command::Overview => "recording",
@@ -93,7 +95,13 @@ fn understood(command: Command, input: &Json) -> Result<Question, String> {
                 asked.kind =
                     Some(text(&about).ok().filter(|kind| KINDS.contains(&kind.as_str())).ok_or(wrong(&about))?);
             }
-            "text" => asked.text = Some(text("Text in the event, its script or its address")?.into()),
+            "text" => {
+                let query = text("Text in the event, its script or its address")?;
+                match Filter::is_plain(&query) {
+                    true => asked.text = Some(query.into()),
+                    false => asked.filter = Some(filter_of(&query).map_err(|why| format!("Invalid text: {why}"))?),
+                }
+            }
             "page" => asked.page = Some(number("Page number from overview", 1.0, MOST)? as usize),
             "after" => asked.after = number("Continue after this event", 0.0, MOST)?,
             _ => asked.limit = number("Maximum events, default 50", 1.0, 500.0)? as usize,
@@ -109,6 +117,11 @@ fn understood(command: Command, input: &Json) -> Result<Question, String> {
         _ => return Err("Give either id or recording, and not both".into()),
     };
     Ok(Question { source, asked })
+}
+fn filter_of(query: &str) -> Result<Filter, String> {
+    let filter = Filter::read(query)?;
+    let why = filter.names().find_map(|name| Some(format!("{name}: {}", refusal(name)?)));
+    why.map_or(Ok(filter), Err)
 }
 /// An address as it was cut for a model. Nothing would be found with it.
 fn is_shortened(text: &str) -> bool {

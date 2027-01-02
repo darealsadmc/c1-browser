@@ -1,13 +1,17 @@
 //! Saved sessions: the tables that `import`, `watch` and `capture` of the JavaScript write (src/store.js). They are only
 //! read here, also while another program writes them.
 
+use super::filtered::holds_what;
+use super::rows::{lossy, What};
 use super::{Book, Page, Row};
 use crate::json::Json;
 use crate::rights::{is_out, is_private};
 use crate::told::Making;
+use c1_core::recording::cookies::Rules;
 use c1_core::recording::text::Text;
 use rusqlite::{Connection, OpenFlags, OptionalExtension};
 use std::borrow::Cow;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
@@ -113,13 +117,14 @@ impl Store {
         }
         let mut lacks_private = false;
         // In the order in which they were saved
-        let rows = self.all(id, "events", "data", "item", |event, place, data| {
+        let mut rows = self.all(id, "events", "data", "item", |event, place, data| {
             lacks_private |= place.as_deref().is_some_and(is_private);
             match is_out(place.as_deref(), hidden) {
                 true => Ok(None),
                 false => Row::saved(event, &data).map(Some),
             }
         })?;
+        self.what_came(id, &mut rows)?;
         Ok(Book {
             about: Making::default().add("id", id as f64).add("complete", session.is_complete).0,
             pages: pages.collect(),
@@ -130,6 +135,26 @@ impl Store {
             scripts: self.scripts(id, hidden)?,
             gaps,
         })
+    }
+    /// Says of each request what came back. Its event does not have the headers.
+    fn what_came(&self, id: i64, rows: &mut [Row]) -> Read<()> {
+        let all = self.with(|db| {
+            let sql = "SELECT id, req_headers, resp_headers FROM requests WHERE instance=?";
+            let mut statement = db.prepare(sql).map_err(failed)?;
+            let text = |row: &rusqlite::Row, n| row.get::<_, Option<String>>(n).map(Option::unwrap_or_default);
+            let one = |row: &rusqlite::Row| Ok((row.get::<_, i64>(0)?, (text(row, 1)?, text(row, 2)?)));
+            let rows = statement.query_map([id], one).map_err(failed)?;
+            rows.collect::<Result<HashMap<_, _>, _>>().map_err(failed)
+        })?;
+        let all = all.unwrap_or_default();
+        for row in rows {
+            let What::Send(send) = &mut row.what else { continue };
+            let Some((sent, got)) = send.request.and_then(|request| all.get(&(request as i64))) else { continue };
+            let text = |text: &Option<Text>| text.as_ref().map(lossy).unwrap_or_default();
+            let (sent, got) = (headers(sent), headers(got));
+            send.holds = Some(holds_what(&sent, &got, &text(&send.method), &lossy(&send.url), &text(&send.kind)));
+        }
+        Ok(())
     }
     /// All events, also hidden ones: for the numbers they have, and never for an answer
     pub fn all_rows(&self, id: i64) -> Read<Vec<Row>> {
@@ -203,6 +228,11 @@ fn sites(place: &str) -> Read<Vec<String>> {
         place.as_list().map(|all| all.iter().map(|site| site.as_text().map(String::from)).collect::<Option<Vec<_>>>())
     });
     list.flatten().ok_or_else(wrong)
+}
+/// Saved as an object of names. What is no such object says nothing.
+fn headers(text: &str) -> Rules {
+    let Ok(Json::Object(all)) = Json::read(text) else { return Rules::new() };
+    all.iter().filter_map(|(name, value)| Some((Text::from(name.as_str()), Text::from(value.as_text()?)))).collect()
 }
 fn is_something(value: &Json) -> bool {
     !matches!(value, Json::Null | Json::Bool(false)) && *value != Json::text("") && *value != Json::number(0)

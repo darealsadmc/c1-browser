@@ -3,6 +3,7 @@
 pub mod ask;
 pub mod blind;
 pub mod events;
+pub mod filtered;
 pub mod live;
 mod numbers;
 pub mod open;

@@ -1,11 +1,13 @@
 //! One event in the shape in which questions ask about it, whether it comes from an open recording or from the table of
 //! a saved session.
 
+use super::filtered::holds_what;
 use c1_core::ir::json::{self, Json};
+use c1_core::recording::cookies::Rules;
 use c1_core::recording::counts::Mark;
 use c1_core::recording::deeds::Ending;
 use c1_core::recording::items::By;
-use c1_core::recording::session::{Doing, Item};
+use c1_core::recording::session::{Doing, Item, Send};
 use c1_core::recording::text::Text;
 use c1_core::recording::wasm::Call;
 use c1_core::recording::who::Who;
@@ -90,7 +92,12 @@ pub struct From {
 #[derive(Clone, Debug)]
 pub struct Sent {
     pub method: Option<Text>,
+    /// What the browser wanted it for
     pub kind: Option<Text>,
+    /// What came back, in a word
+    pub holds: Option<String>,
+    /// Its row in the saved session, which has the headers
+    pub request: Option<f64>,
     pub url: Text,
     pub status: Option<f64>,
     pub error: Option<Text>,
@@ -176,6 +183,8 @@ impl Row {
             Doing::Send(send) => What::Send(Sent {
                 method: send.method.clone(),
                 kind: send.kind.clone(),
+                holds: Some(holds_of(item, send)),
+                request: None,
                 url: item.url.clone().unwrap_or_default(),
                 status: send.status.map(|n| n as f64),
                 error: send.error.clone(),
@@ -267,6 +276,8 @@ impl Row {
             "send" => What::Send(Sent {
                 method: all.text("method"),
                 kind: all.text("type"),
+                holds: None,
+                request: count("request"),
                 url: need("url")?,
                 status: count("status"),
                 error: all.text("error").filter(|error| !error.is_empty()),
@@ -302,6 +313,12 @@ impl Row {
         })
     }
 }
+fn holds_of(item: &Item, send: &Send) -> String {
+    let none = Rules::new();
+    let text = |text: &Option<Text>| text.as_ref().map(lossy).unwrap_or_default();
+    let (sent, got) = (send.sent_headers.as_ref().unwrap_or(&none), send.headers.as_ref().unwrap_or(&none));
+    holds_what(sent, got, &text(&send.method), &text(&item.url), &text(&send.kind))
+}
 impl Wasm {
     fn of(call: &Call) -> Wasm {
         Wasm {
@@ -324,7 +341,7 @@ impl Wasm {
 }
 
 const DEEPEST: usize = 200;
-fn lossy(text: &Text) -> String {
+pub(super) fn lossy(text: &Text) -> String {
     String::from_utf8_lossy(text.bytes()).into_owned()
 }
 fn text_of(json: &Json) -> Option<Text> {

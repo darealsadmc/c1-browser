@@ -242,6 +242,20 @@ fn say_wasm(wasm: &Wasm, out: &mut Vec<u8>) {
 }
 /// Everything of an event in which a text is looked for, in small letters
 pub fn searched<'a>(row: &Row, out: &'a mut Vec<u8>) -> Cow<'a, [u8]> {
+    put_line(row, out);
+    if out.is_ascii() {
+        out.make_ascii_lowercase();
+        return Cow::Borrowed(out);
+    }
+    Cow::Owned(Text::wtf8(out).lower().bytes().to_vec())
+}
+/// The same as it was written
+pub fn line_of(row: &Row) -> String {
+    let mut out = Vec::new();
+    put_line(row, &mut out);
+    String::from_utf8_lossy(&out).into_owned()
+}
+fn put_line(row: &Row, out: &mut Vec<u8>) {
     out.clear();
     say(row, out);
     " ".put(out);
@@ -251,11 +265,6 @@ pub fn searched<'a>(row: &Row, out: &'a mut Vec<u8>) -> Cow<'a, [u8]> {
     }
     " ".put(out);
     row.worker.iter().for_each(|worker| worker.put(out));
-    if out.is_ascii() {
-        out.make_ascii_lowercase();
-        return Cow::Borrowed(out);
-    }
-    Cow::Owned(Text::wtf8(out).lower().bytes().to_vec())
 }
 fn crash_did(is_part: bool) -> &'static str {
     if is_part {
