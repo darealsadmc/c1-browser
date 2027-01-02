@@ -1,9 +1,10 @@
-// Stands in for the microphone and for whisper.cpp: what the page is told when somebody speaks. `none` as the first
-// word is a computer without a microphone, until the person asks for it with the question "plug in".
+// Stands in for the microphone and for the program that writes it down: what the page is told when somebody speaks.
+// `none` as the first word is a computer without a microphone, until the person asks for one with "plug in".
 import readline from 'node:readline';
 
 const say = (line) => process.stdout.write(`${JSON.stringify(line)}\n`);
-const voice = (state, more) => say({ is: 'voice', state, size: 67902070, ...more });
+let size = 0;
+const voice = (state, more) => say({ is: 'voice', state, size, ...more });
 const microphones = [
   { id: 'a', name: 'Microphone (USB Audio)', kind: 'microphone' },
   { id: 'b', name: 'Headset Microphone (Arctis 7)', kind: 'headset' },
@@ -20,6 +21,8 @@ readline.createInterface({ input: process.stdin }).on('line', (text) => {
   const line = JSON.parse(text);
   if (line.models) say({ is: 'models', models: [{ name: 'made-up', is_used: true }], providers: [] });
   if (line.voice) {
+    size = line.language === 'en' ? 34138702 : 40215077;
+    say({ is: 'languages', languages: ['en', 'zh-Hans', 'nl'] });
     say({ is: 'devices', microphones: isNone ? [] : microphones, output: isNone ? null : output });
     voice(speaks ? 'busy' : rest);
   }

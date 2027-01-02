@@ -7,7 +7,8 @@ use crate::json::Json;
 use crate::models::{said, without, Model, Models};
 use crate::points::{points_in, HOW_TO_POINT};
 use crate::sound::{devices, Device, Devices};
-use crate::voice::{Voice, SIZE};
+use crate::tongues;
+use crate::voice::Voice;
 use crate::web::{send, Request, Stop};
 use std::cell::Cell;
 use std::io::{BufRead, Write};
@@ -378,7 +379,7 @@ pub fn serve(
         };
         // What speech to text is doing. `why` says what went wrong.
         let speech = move |state: &str, more: Option<(&str, Json)>| {
-            let mut line = line("voice", [("state", Json::text(state)), ("size", Json::number(SIZE))]);
+            let mut line = line("voice", [("state", Json::text(state)), ("size", Json::number(voice.size()))]);
             more.into_iter().for_each(|(name, value)| line.set(name, value));
             tell(line);
         };
@@ -386,9 +387,9 @@ pub fn serve(
             speech(voice.state(), why.map(|why| ("why", Json::Text(why))));
         };
         let install = move || {
-            let shown = Cell::new(None);
+            let (shown, all) = (Cell::new(None), voice.size().max(1));
             let done = voice.fetch(|has| {
-                let part = has * 100 / SIZE;
+                let part = has * 100 / all;
                 if shown.replace(Some(part)) != Some(part) {
                     speech("loading", Some(("percent", Json::number(part))));
                 }
@@ -444,8 +445,10 @@ pub fn serve(
                 Some(("choose", Json::Text(name))) => done(models.choose(name)),
                 Some(("remove", Json::Text(name))) => done(models.remove(name)),
                 Some(("voice", _)) => {
+                    let known = tongues::all().map(|(language, _)| Json::text(language)).collect();
+                    tell(self::line("languages", [("languages", Json::List(known))]));
                     say_devices(devices());
-                    rest(None);
+                    rest(line.text_at(&["language"]).and_then(|language| voice.speaks(language).err()));
                     if let Some(over) = over.take() {
                         scope.spawn(move || {
                             let mut last = devices();

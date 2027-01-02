@@ -15,6 +15,7 @@ node_modules
 *.ilk
 /core/target/
 /service/target/
+/speech/target/
 
 # Logs and temporary files
 *.log

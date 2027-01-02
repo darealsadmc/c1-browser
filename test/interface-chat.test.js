@@ -141,7 +141,16 @@ test('a voice is seen while it is heard, and its words go into the field', { ski
 
   // Nothing is fetched before the person has read what, how much and from where.
   await click(speak);
-  await shown('the question', '.talk .ask', /whisper\.cpp and its model: 68 MB from github\.com and huggingface\.co/);
+  const spoken = async (language) => {
+    const select = `document.querySelector('.devices [aria-label="Language that is spoken"]')`;
+    await c1(`{ const s = ${select}; s.value = '${language}'; s.dispatchEvent(new Event('change')); }`);
+  };
+  await shown('the question', '.talk .ask', /TinyASR: 34 MB from huggingface\.co/);
+  assert.match(await c1(`document.querySelector('.devices').innerText`), /Dutch\s+English\s+Simplified Chinese/);
+  await spoken('nl');
+  await shown('what Dutch needs', '.talk .ask', /TinyASR: 40 MB from huggingface\.co/);
+  await spoken('en');
+  await shown('what English needs', '.talk .ask', /TinyASR: 34 MB from huggingface\.co/);
   await click(button('Install'));
   await shown('the loading', '.talk .ask', /Loading 34 %/);
   await isThere('the end of it', speak);
@@ -195,16 +204,15 @@ test('a voice is seen while it is heard, and its words go into the field', { ski
   assert.equal(await held(), 'So where does it come from exactly?');
 });
 
-// The folder with whisper.cpp, its model and `said.wav`, where somebody asks where the body of this request comes from.
+// The folder with both models and `said.wav`: somebody asks where the body of this request comes from.
 const spoken = process.env.C1_VOICE;
 test(
-  'a sound file stands in for the microphone, and whisper.cpp writes it down',
+  `a sound file stands in for the microphone and is written down`,
   { skip: skip || noService || (!spoken && 'C1_VOICE does not name a folder with a voice'), timeout: 120000 },
   async (t) => {
     const data = folderOf(t);
     fs.mkdirSync(path.join(data, 'voice'));
-    for (const name of fs.readdirSync(spoken).filter((name) => /\.(dll|exe|bin)$/.test(name)))
-      fs.copyFileSync(path.join(spoken, name), path.join(data, 'voice', name));
+    fs.cpSync(spoken, path.join(data, 'voice'), { recursive: true });
     process.env.C1_SERVICE = built;
     process.env.C1_MICROPHONE = path.join(spoken, 'said.wav');
     t.after(() => delete process.env.C1_MICROPHONE);

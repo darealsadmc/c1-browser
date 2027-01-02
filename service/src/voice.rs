@@ -1,10 +1,11 @@
 //! Speech to text on this computer. The microphone is open only between `start` and `end`, its sound stays in memory and
-//! goes to whisper.cpp, which runs here as a program of its own. That and its model are fetched once, when the person
-//! asks for it, and used only when they are the very files named here.
+//! goes to a program of its own, `speech/`. The model of a language is fetched once, when the person asks for it.
 
 use crate::keys::{hex, sha256};
+use crate::live::{Heard, Live};
+use crate::tongues::{all, File, Pack, FROM, SILENCE};
 use crate::web::{send, Request, Stop};
-use crate::whisper::{Heard, Whisper};
+use c1_core::recording::inflate::unpack;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::{Mutex, PoisonError};
@@ -16,29 +17,10 @@ const MOST: usize = RATE * 300;
 /// A twentieth of a second
 const PIECE: usize = RATE / 20;
 /// Loudest sample of a quiet room, of 32,768. From silence the model makes up words.
-pub const QUIET: u16 = 400;
+const QUIET: u16 = 400;
 
-struct Piece {
-    name: &'static str,
-    address: &'static str,
-    size: usize,
-    sha256: &'static str,
-}
-const PROGRAM: Piece = Piece {
-    name: "whisper-bin-x64.zip",
-    address: "https://github.com/ggml-org/whisper.cpp/releases/download/v1.9.2/whisper-bin-x64.zip",
-    size: 8_194_445,
-    sha256: "49dcc16de826f20bd53d44f947a1ae49dfa81f86cad67a64d80820cb192d674a",
-};
-const MODEL: Piece = Piece {
-    name: "ggml-base-q5_1.bin",
-    address: "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base-q5_1.bin",
-    size: 59_707_625,
-    sha256: "422f1ae452ade6f30a004d7e5c6a43195e4433bc370bf23fac9cc591f01a8898",
-};
-/// Bytes that `fetch` loads
-pub const SIZE: usize = PROGRAM.size + MODEL.size;
-const EXE: &str = "whisper-cli.exe";
+/// Most that a model is when it is unpacked
+const UNPACKED: usize = 64 << 20;
 
 /// Gives the sound of a microphone, or of the one that is set in Windows, to the closure, a twentieth of a second at a
 /// time, until that says it is enough.
@@ -46,12 +28,14 @@ pub type Source = fn(Option<&str>, &mut dyn FnMut(&[i16]) -> bool) -> Result<(),
 
 pub struct Voice {
     folder: PathBuf,
+    /// Writes down what is heard. It is part of the browser and lies beside this program.
+    program: PathBuf,
     source: Source,
     now: Mutex<Now>,
     /// Ends a download
     stop: Stop,
-    /// In which the person spoke the last time
-    language: Mutex<Option<String>>,
+    /// What is spoken, and the models for it
+    tongue: Mutex<(&'static str, &'static Pack)>,
 }
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Now {
@@ -106,24 +90,40 @@ impl Voice {
         })
     }
     pub fn from(folder: impl Into<PathBuf>, source: Source) -> Voice {
-        Voice {
-            folder: folder.into(),
-            source,
-            now: Mutex::new(Now::Idle),
-            stop: Stop::default(),
-            language: Mutex::default(),
-        }
+        let english = all().next().expect("the list is not empty");
+        let (folder, now, tongue) = (folder.into(), Mutex::new(Now::Idle), Mutex::new(english));
+        let program = std::env::current_exe().unwrap_or_default().with_file_name("speech.exe");
+        Voice { folder, program, source, now, stop: Stop::default(), tongue }
     }
     fn with<T>(&self, run: impl FnOnce(&mut Now) -> T) -> T {
         run(&mut self.now.lock().unwrap_or_else(PoisonError::into_inner))
     }
-    fn is_there(&self) -> bool {
-        [EXE, MODEL.name].iter().all(|name| self.folder.join(name).is_file())
+    /// Counts from the next recording on.
+    pub fn speaks(&self, language: &str) -> Result<(), String> {
+        let known = all().find(|(name, _)| *name == language).ok_or("This language is not known")?;
+        *self.tongue.lock().unwrap_or_else(PoisonError::into_inner) = known;
+        Ok(())
+    }
+    /// The files that are not there yet
+    fn missing(&self) -> Vec<&'static File> {
+        let (_, pack) = *self.tongue.lock().unwrap_or_else(PoisonError::into_inner);
+        [&SILENCE, &pack.file].into_iter().filter(|file| !self.path(file).is_file()).collect()
+    }
+    /// Bytes that `fetch` loads
+    pub fn size(&self) -> usize {
+        self.missing().iter().map(|file| file.size).sum()
+    }
+    fn path(&self, file: &File) -> PathBuf {
+        self.folder.join(file.name)
+    }
+    fn live(&self) -> Live {
+        let (language, pack) = *self.tongue.lock().unwrap_or_else(PoisonError::into_inner);
+        Live { program: self.program.clone(), model: self.path(&pack.file), silence: self.path(&SILENCE), language }
     }
     /// `busy` also for a page that only asks, while another one records.
     pub fn state(&self) -> &'static str {
         match self.with(|now| *now) {
-            Now::Idle if self.is_there() => "ready",
+            Now::Idle if self.live().is_there() => "ready",
             Now::Idle => "missing",
             _ => "busy",
         }
@@ -154,7 +154,7 @@ impl Voice {
 
     /// Comes before `listen`. Whoever calls `end` right after it is heard, also when `listen` runs on another thread.
     pub fn start(&self) -> Result<(), String> {
-        if !self.is_there() {
+        if !self.live().is_there() {
             return Err("Speech to text is not installed".into());
         }
         self.begin(Now::Listens)
@@ -177,11 +177,9 @@ impl Voice {
         hears: impl Fn(u32),
         writes: impl Fn(&str) + Sync,
     ) -> Result<Option<String>, String> {
-        let whisper = Whisper { program: self.folder.join(EXE), model: self.folder.join(MODEL.name) };
-        let last = || self.language.lock().unwrap_or_else(PoisonError::into_inner);
-        let (heard, mut most) = (Heard::after(last().clone()), 0);
-        std::thread::scope(|scope| {
-            scope.spawn(|| whisper.along(&heard, &writes));
+        let (live, heard, mut most) = (self.live(), Heard::default(), 0);
+        let written = std::thread::scope(|scope| {
+            let along = scope.spawn(|| live.write(&heard, &writes));
             let done = (self.source)(microphone, &mut |piece| {
                 let length = heard.add(piece);
                 let peak = loudest(piece);
@@ -190,11 +188,9 @@ impl Voice {
                 length < MOST && self.with(|now| *now == Now::Listens)
             });
             heard.end();
-            done
+            let written = along.join().unwrap_or_else(|_| Err("Speech to text broke off".into()));
+            done.map(|()| written)
         })?;
-        if let Some(language) = heard.language() {
-            *last() = Some(language);
-        }
         let is_wanted = self.with(|now| std::mem::replace(now, Now::Works)) != Now::Ends(false);
         if !is_wanted {
             return Ok(None);
@@ -202,10 +198,10 @@ impl Voice {
         if most < QUIET {
             return Ok(Some(String::new()));
         }
-        whisper.whole(&heard).map(Some)
+        written.map(Some)
     }
 
-    /// Loads the program and its model. `has` gets the number of bytes so far.
+    /// Loads what the language needs. `has` gets the number of bytes so far.
     pub fn fetch(&self, has: impl Fn(usize)) -> Result<(), String> {
         self.begin(Now::Works)?;
         self.stop.again();
@@ -214,40 +210,46 @@ impl Voice {
         done
     }
     fn fetched(&self, has: impl Fn(usize)) -> Result<(), String> {
+        if !self.program.is_file() {
+            return Err(format!("This build has no speech to text: {} is missing", self.program.display()));
+        }
         let wrong = |why: std::io::Error| format!("{}: {why}", self.folder.display());
         std::fs::create_dir_all(&self.folder).map_err(wrong)?;
-        let packed = loaded(&PROGRAM, &self.stop, &has)?;
-        let model = loaded(&MODEL, &self.stop, |bytes| has(PROGRAM.size + bytes))?;
-        let (zip, part) = (self.folder.join(PROGRAM.name), self.folder.join("model.part"));
-        std::fs::write(&zip, packed).map_err(wrong)?;
-        let unpacked = unpack(&zip, &self.folder);
-        std::fs::remove_file(&zip).map_err(wrong)?;
-        unpacked?;
-        // Under its name it is always whole.
-        std::fs::write(&part, model).and_then(|()| std::fs::rename(&part, self.folder.join(MODEL.name))).map_err(wrong)
+        let mut before = 0;
+        for file in self.missing() {
+            let packed = loaded(file, &self.stop, |bytes| has(before + bytes))?;
+            let whole = unpack("gzip", &packed, UNPACKED).and_then(Result::ok);
+            let whole = whole.ok_or_else(|| format!("{} was not unpacked", file.name))?;
+            // Under its name it is always whole.
+            let part = self.folder.join("new.part");
+            std::fs::write(&part, whole).and_then(|()| std::fs::rename(&part, self.path(file))).map_err(wrong)?;
+            before += file.size;
+        }
+        Ok(())
     }
 }
 
-fn loaded(piece: &Piece, stop: &Stop, has: impl Fn(usize)) -> Result<Vec<u8>, String> {
-    let wrong = |why: String| format!("{} was not loaded: {why}", piece.name);
-    let request = Request { method: "GET", address: piece.address, fields: vec![], body: b"", may_move: true };
+fn loaded(file: &File, stop: &Stop, has: impl Fn(usize)) -> Result<Vec<u8>, String> {
+    let wrong = |why: String| format!("{} was not loaded: {why}", file.name);
+    let address = [FROM, file.name, ".gz"].concat();
+    let request = Request { method: "GET", address: &address, fields: vec![], body: b"", may_move: true };
     let mut answer = send(&request, stop).map_err(wrong)?;
     if answer.status != 200 {
         return Err(wrong(format!("status {}", answer.status)));
     }
-    let mut all = Vec::with_capacity(piece.size);
+    let mut all = Vec::with_capacity(file.size);
     loop {
         let more = answer.more().map_err(wrong)?;
         if more.is_empty() {
             break;
         }
         all.extend(more);
-        if all.len() > piece.size {
+        if all.len() > file.size {
             break;
         }
         has(all.len());
     }
-    if hex(&sha256(&all)) != piece.sha256 {
+    if hex(&sha256(&all)) != file.sha256 {
         return Err(wrong("it is not the file it should be".into()));
     }
     Ok(all)
@@ -259,49 +261,14 @@ pub fn quiet_command(program: &Path) -> Command {
     std::os::windows::process::CommandExt::creation_flags(&mut command, 0x0800_0000); // No window of its own
     command
 }
-/// The program and its libraries, without the others that are in the same file. Windows has had `tar` since 2018.
-fn unpack(zip: &Path, to: &Path) -> Result<(), String> {
-    let system = std::env::var_os("SystemRoot").map_or_else(|| PathBuf::from("C:\\Windows"), PathBuf::from);
-    let mut command = quiet_command(&system.join("System32").join("tar.exe"));
-    command.arg("-xf").arg(zip).arg("-C").arg(to).args(["--strip-components", "1"]);
-    command.args(["Release/whisper-cli.exe", "Release/whisper.dll", "Release/ggml*.dll"]);
-    match command.status() {
-        Ok(status) if status.success() => Ok(()),
-        Ok(status) => Err(format!("{} was not unpacked: {status}", PROGRAM.name)),
-        Err(why) => Err(format!("{} was not unpacked: {why}", PROGRAM.name)),
-    }
-}
-
 /// As an ear hears it: 0 is a quiet room, 50 decibels below the loudest that a microphone can say, which is 100.
 fn loudness(peak: u16) -> u32 {
     let decibels = 20.0 * (f32::from(peak.max(1)) / 32_768.0).log10();
     ((decibels + 50.0) * 2.0).clamp(0.0, 100.0) as u32
 }
-pub fn loudest(sound: &[i16]) -> u16 {
+fn loudest(sound: &[i16]) -> u16 {
     sound.iter().map(|one| one.unsigned_abs()).max().unwrap_or(0)
 }
-pub fn wav(sound: &[i16]) -> Vec<u8> {
-    let (bytes, rate) = (sound.len() as u32 * 2, RATE as u32);
-    let mut file = Vec::with_capacity(44 + sound.len() * 2);
-    file.extend(b"RIFF");
-    file.extend((36 + bytes).to_le_bytes());
-    file.extend(b"WAVEfmt ");
-    file.extend(16u32.to_le_bytes());
-    for half in [1u16, 1] {
-        file.extend(half.to_le_bytes()); // Plain samples, one channel
-    }
-    file.extend(rate.to_le_bytes());
-    file.extend((rate * 2).to_le_bytes());
-    for half in [2u16, 16] {
-        file.extend(half.to_le_bytes()); // Bytes and bits of a sample
-    }
-    file.extend(b"data");
-    file.extend(bytes.to_le_bytes());
-    sound.iter().for_each(|one| file.extend(one.to_le_bytes()));
-    file
-}
-/// The language is the one that is spoken. Nothing is written to a file: `-of` only keeps the program from taking the
-/// name of its input, which is the standard input, for one.
 #[cfg(windows)]
 mod microphone {
     use super::RATE;
@@ -432,13 +399,26 @@ mod tests {
     use super::*;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
-    fn folder(name: &str) -> PathBuf {
+    /// Everything is there, and nothing of it is what it should be.
+    fn with_files(name: &str, source: Source) -> Voice {
         let folder = std::env::temp_dir().join(format!("voice-{name}-{}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
-        for file in [EXE, MODEL.name] {
+        let mut voice = Voice::from(&folder, source);
+        voice.program = folder.join("speech.exe");
+        for file in ["speech.exe", SILENCE.name, "en-es-it-pt.tzf"] {
             std::fs::write(folder.join(file), b"no program").unwrap();
         }
-        folder
+        voice
+    }
+    fn wav(sound: &[i16]) -> Vec<u8> {
+        let (bytes, rate) = (sound.len() as u32 * 2, RATE as u32);
+        let mut file = [&b"RIFF"[..], &(36 + bytes).to_le_bytes(), b"WAVEfmt ", &16u32.to_le_bytes()].concat();
+        [1u16, 1].iter().for_each(|half| file.extend(half.to_le_bytes())); // Plain samples, one channel
+        [rate, rate * 2].iter().for_each(|whole| file.extend(whole.to_le_bytes()));
+        [2u16, 16].iter().for_each(|half| file.extend(half.to_le_bytes())); // Bytes and bits of a sample
+        file.extend([&b"data"[..], &bytes.to_le_bytes()].concat());
+        sound.iter().for_each(|one| file.extend(one.to_le_bytes()));
+        file
     }
     fn quiet(_: Option<&str>, takes: &mut dyn FnMut(&[i16]) -> bool) -> Result<(), String> {
         while takes(&[3; 1600]) {}
@@ -470,8 +450,7 @@ mod tests {
     }
     #[test]
     fn silence_is_no_text_and_what_is_not_wanted_goes_nowhere() {
-        let (at, heard) = (folder("quiet"), AtomicUsize::new(0));
-        let silent = Voice::from(&at, quiet);
+        let (silent, heard) = (with_files("quiet", quiet), AtomicUsize::new(0));
         let listen = |voice: &Voice, is_wanted| {
             voice.start().unwrap();
             heard.store(0, Ordering::Relaxed);
@@ -490,26 +469,53 @@ mod tests {
         assert_eq!(listen(&silent, true), Ok(Some(String::new())));
         assert_eq!(silent.state(), "ready");
         assert_eq!(heard.load(Ordering::Relaxed), 5);
-        let noisy = Voice::from(&at, loud);
+        let noisy = with_files("quiet", loud);
         assert_eq!(listen(&noisy, false), Ok(None));
-        // Only what is wanted goes to the program, which is none here. After the fault it can be used again.
+        // Only what is wanted needs the program, which is none here. After the fault it can be used again.
         assert!(listen(&noisy, true).unwrap_err().contains("did not start"));
         assert_eq!(listen(&noisy, false), Ok(None));
         // An end before the first sound counts too.
         noisy.start().unwrap();
         noisy.end(false);
         assert_eq!(noisy.listen(None, |_| (), |_| ()), Ok(None));
-        std::fs::remove_dir_all(at).unwrap();
+        std::fs::remove_dir_all(&noisy.folder).unwrap();
     }
     #[test]
     fn it_ends_by_itself_and_needs_its_files() {
-        let (at, heard) = (folder("long"), AtomicUsize::new(0));
-        let silent = Voice::from(&at, quiet);
+        let (silent, heard) = (with_files("long", quiet), AtomicUsize::new(0));
         let count = |_| _ = heard.fetch_add(1, Ordering::Relaxed);
         silent.start().unwrap();
         assert_eq!(silent.listen(None, count, |_| ()), Ok(Some(String::new())));
         assert_eq!(heard.load(Ordering::Relaxed), 3000);
-        std::fs::remove_dir_all(&at).unwrap();
+        std::fs::remove_dir_all(&silent.folder).unwrap();
         assert!(silent.start().unwrap_err().contains("not installed"));
+    }
+    #[test]
+    fn each_language_has_a_model_of_its_own() {
+        let voice = with_files("tongues", quiet);
+        let is = |voice: &Voice| (voice.state(), voice.size());
+        assert_eq!(is(&voice), ("ready", 0), "English");
+        voice.speaks("it").unwrap();
+        assert_eq!(is(&voice), ("ready", 0), "it is in the same file");
+        voice.speaks("de").unwrap();
+        assert_eq!(is(&voice), ("missing", 32_274_593));
+        assert!(voice.speaks("xx").is_err());
+        assert_eq!(is(&voice).0, "missing", "an unknown one changes nothing");
+        // Without the program nothing is fetched.
+        std::fs::remove_file(&voice.program).unwrap();
+        assert!(voice.fetch(|_| ()).unwrap_err().contains("speech.exe is missing"));
+        std::fs::remove_dir_all(&voice.folder).unwrap();
+    }
+    /// Fetches the smallest of the models: `cargo test -- --ignored`
+    #[test]
+    #[ignore = "needs the network"]
+    fn a_language_is_fetched_once() {
+        let (voice, most) = (with_files("fetch", quiet), AtomicUsize::new(0));
+        voice.speaks("km").unwrap();
+        std::fs::remove_file(voice.path(&SILENCE)).unwrap();
+        let size = voice.size();
+        voice.fetch(|has| most.store(has, Ordering::Relaxed)).unwrap();
+        assert_eq!((voice.state(), voice.size(), most.load(Ordering::Relaxed)), ("ready", 0, size));
+        std::fs::remove_dir_all(&voice.folder).unwrap();
     }
 }

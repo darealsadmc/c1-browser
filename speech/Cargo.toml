@@ -1,0 +1,16 @@
+[package]
+name = "speech"
+version = "0.1.0"
+edition = "2021"
+license = "MPL-2.0"
+publish = false
+
+# The one library of this program: see tinyasr/FROM.md, the decision in PLAN.md and NOTICE.
+[dependencies]
+tinyasr = { path = "tinyasr" }
+
+[profile.release]
+lto = true
+codegen-units = 1
+
+[workspace]

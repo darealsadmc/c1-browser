@@ -5,7 +5,9 @@ import { el } from './format.js';
 import { icon } from './icons.js';
 import { Wave } from './voice-wave.js';
 
-const CHOSEN = 'microphone'; // The name under which the choice of the person is kept
+const CHOSEN = 'microphone'; // The names under which the choices of the person are kept
+const SPOKEN = 'spoken';
+const NAMES = new Intl.DisplayNames('en', { type: 'language' });
 const MOST = 300; // Seconds. The service ends by itself then
 const SIGNS = { headset: 'Headset', headphones: 'Headphones' };
 const button = (text, onclick) => el('button', { type: 'button', class: 'plain', onclick }, text);
@@ -26,6 +28,11 @@ export class Speech {
   /** Which microphone is used, and where sound goes */
   devices = el('div', { class: 'devices soft', hidden: true });
   #select = el('select', { 'aria-label': 'Microphone', onchange: () => this.#choose() });
+  #language = el('select', {
+    'aria-label': 'Language that is spoken',
+    onchange: () => this.#speak(this.#language.value),
+  });
+  #spoken = localStorage.getItem(SPOKEN) ?? new Intl.Locale(navigator.language).language;
   #field;
   #changed;
   #state = ''; // missing, loading, ready, busy for another page, and here also listening and writing
@@ -47,6 +54,10 @@ export class Speech {
     addEventListener('pagehide', () => this.drop());
     this.#done.prepend(this.#wave.ring);
   }
+  /** Asks how it stands with the language that is spoken. */
+  look() {
+    tell({ voice: true, language: this.#spoken });
+  }
   get isListening() {
     return this.#state === 'listening';
   }
@@ -62,9 +73,16 @@ export class Speech {
     if (line.is === 'voice') {
       // The answer to another page, which was opened meanwhile
       if (line.state === 'busy' && this.#isAsked) return true;
+      if (this.#size !== line.size) this.question.replaceChildren(); // It names the size
       this.#size = line.size;
       this.#percent = line.percent ?? 0;
       this.#rest(line.state, line.why);
+    } else if (line.is === 'languages') {
+      const named = line.languages.map((value) => ({ value, name: NAMES.of(value) }));
+      named.sort((a, b) => a.name.localeCompare(b.name));
+      this.#language.replaceChildren(...named.map(({ value, name }) => el('option', { value }, name)));
+      if (!line.languages.includes(this.#spoken)) this.#speak('en');
+      this.#language.value = this.#spoken;
     } else if (line.is === 'devices') {
       this.#microphones = line.microphones;
       this.#output = line.output;
@@ -162,6 +180,11 @@ export class Speech {
     localStorage.setItem(CHOSEN, this.#select.value);
     this.#drawDevices();
   }
+  #speak(language) {
+    this.#spoken = language;
+    localStorage.setItem(SPOKEN, language);
+    this.look();
+  }
   #drawDevices() {
     const used = this.#microphone;
     const output = this.#output;
@@ -171,6 +194,7 @@ export class Speech {
     const sign = used?.kind === 'headset' && icon('Headset');
     this.devices.replaceChildren(
       el('label', { title: used ? `Records with ${used.name}` : '' }, sign, used ? this.#select : 'No microphone is connected'),
+      this.#language,
       ...(output ? [el('span', { class: 'output', title: `Sound goes to ${output.name}` }, icon(SIGNS[output.kind] ?? 'Speakers'), el('span', { class: 'cut' }, output.name))] : [])); // prettier-ignore
   }
 
@@ -209,7 +233,7 @@ export class Speech {
     } else if (!this.question.querySelector('button')) {
       const size = Math.round(this.#size / 1e6);
       this.question.replaceChildren(
-        el('span', { class: 'cut soft' }, `Speech becomes text on this computer, with whisper.cpp and its model: ${size} MB from github.com and huggingface.co`),
+        el('span', { class: 'cut soft' }, `Speech becomes text on this computer, with TinyASR: ${size} MB from huggingface.co`),
         button('Install', () => tell({ install_voice: true })),
         button('Cancel', () => (this.question.hidden = true))); // prettier-ignore
     }

@@ -133,9 +133,12 @@ for (const [kind, format] of Object.entries(FORMATS)) {
       for (let n = 0; n < 40; n++) assert.equal((await talk.ask(`Question ${n}`)).at(-1).is, 'done');
     });
     await t.test('speech is off until the person has it installed', async () => {
-      talk.say({ voice: true });
-      const about = (await talk.until('voice')).at(-1);
-      assert.deepEqual([about.state, about.size > 6e7, about.why], ['missing', true, undefined]);
+      talk.say({ voice: true, language: 'de' });
+      const [known, , about] = await talk.until('voice');
+      assert.ok(['en', 'de', 'zh-Hans'].every((one) => known.languages.includes(one)));
+      assert.deepEqual([about.state, about.size > 3e7, about.why], ['missing', true, undefined]);
+      talk.say({ voice: true, language: 'tlh' });
+      assert.match((await talk.until('voice')).at(-1).why, /language is not known/);
       talk.say({ listen: true });
       const refused = (await talk.until('voice')).at(-1);
       assert.match(refused.why, /not installed/);

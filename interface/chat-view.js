@@ -74,7 +74,7 @@ export class ChatView {
     if (isThere && !this.#hears) {
       this.#hears = true;
       tell({ models: true });
-      tell({ voice: true });
+      this.#speech.look();
       listen({
         heard: (lines, isNew) => {
           if (isNew) this.#clear();

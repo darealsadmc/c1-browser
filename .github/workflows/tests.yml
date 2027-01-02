@@ -33,6 +33,8 @@ jobs:
         working-directory: core
       - run: cargo test --locked
         working-directory: service
+      - run: cargo test --locked
+        working-directory: speech
 
   core:
     name: Rust release build, ${{ matrix.what }}

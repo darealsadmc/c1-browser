@@ -2,3 +2,4 @@
 * -text
 *.c1rec binary
 test/answers/*.json linguist-generated
+speech/tinyasr/** linguist-vendored
