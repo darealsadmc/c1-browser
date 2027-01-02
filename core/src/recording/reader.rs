@@ -4,6 +4,7 @@
 use super::format::{crc32, Id, Kind, MAGIC};
 use super::ordered::Ordered;
 use super::text::Text;
+use super::Thread;
 use crate::value::text_of_number;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -20,6 +21,26 @@ pub enum Value {
     Text(Text),
     /// A part of it is missing.
     Lost,
+}
+impl Value {
+    /// Whether it counts as true in JavaScript
+    pub fn is_true(&self) -> bool {
+        match self {
+            Value::Whole(n) => *n != 0,
+            Value::Double(n) => *n != 0.0 && !n.is_nan(),
+            Value::Text(text) => !text.is_empty(),
+            Value::Bytes(_) => true,
+            Value::Lost => false,
+        }
+    }
+    /// How much of the memory for values it takes, by the count of JavaScript
+    pub fn size(&self) -> usize {
+        match self {
+            Value::Text(text) => text.length(),
+            Value::Bytes(bytes) => bytes.len(),
+            _ => 8,
+        }
+    }
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Frame {
@@ -58,15 +79,8 @@ impl Record {
     pub fn has(&self, id: Id) -> bool {
         self.get(id).is_some()
     }
-    /// Whether the field holds something that counts as true in JavaScript
     pub fn is(&self, id: Id) -> bool {
-        match self.get(id) {
-            Some(Value::Whole(n)) => *n != 0,
-            Some(Value::Double(n)) => *n != 0.0 && !n.is_nan(),
-            Some(Value::Text(text)) => !text.is_empty(),
-            Some(Value::Bytes(_)) => true,
-            None | Some(Value::Lost) => false,
-        }
+        self.get(id).is_some_and(Value::is_true)
     }
     fn set(&mut self, id: Id, value: Value) {
         match self.fields.iter_mut().find(|(one, _)| *one == id) {
@@ -119,7 +133,6 @@ struct Part {
     time: f64,
     clock: f64,
 }
-type Thread = (u32, u32);
 
 #[derive(Default)]
 pub struct Reader {

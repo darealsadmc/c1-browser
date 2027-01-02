@@ -60,6 +60,9 @@ impl<K: Hash + Eq + Clone, V> Ordered<K, V> {
     pub fn iter_mut(&mut self) -> impl Iterator<Item = (&K, &mut V)> {
         self.all.values_mut().map(|(key, value)| (&*key, value))
     }
+    pub fn into_pairs(self) -> impl Iterator<Item = (K, V)> {
+        self.all.into_values()
+    }
     pub fn into_values(self) -> impl Iterator<Item = V> {
         self.all.into_values().map(|(_, value)| value)
     }

@@ -1,6 +1,6 @@
 //! Reads the text of a script: which parts it has, where each of them stands, and which variable a name means.
 
-mod letters;
+pub(crate) mod letters;
 pub mod lexer;
 mod names;
 mod parser;

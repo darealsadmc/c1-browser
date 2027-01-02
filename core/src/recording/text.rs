@@ -1,7 +1,7 @@
 //! Texts as JavaScript has them. They are kept as UTF-8, and half a surrogate pair in three bytes as UTF-8 would write
 //! it, so that nothing a page wrote is changed.
 
-use crate::value::text_of_number;
+use crate::value::{is_space, text_of_number};
 use std::fmt::{self, Write};
 use std::sync::Arc;
 
@@ -69,6 +69,43 @@ impl Text {
             at += size;
         }
         if at >= self.0.len() { self.clone() } else { Text(self.0[..at].into()) }
+    }
+    /// Before and behind the first of this sign of ASCII
+    pub fn cut(&self, sign: u8) -> Option<(Text, Text)> {
+        let at = self.0.iter().position(|byte| *byte == sign)?;
+        Some((Text(self.0[..at].into()), Text(self.0[at + 1..].into())))
+    }
+    pub fn split(&self, sign: u8) -> impl Iterator<Item = Text> + '_ {
+        self.0.split(move |byte| *byte == sign).map(|part| Text(part.into()))
+    }
+    /// What stands behind this beginning
+    pub fn behind(&self, beginning: &str) -> Option<Text> {
+        self.0.strip_prefix(beginning.as_bytes()).map(|rest| Text(rest.into()))
+    }
+    pub fn trim(&self) -> Text {
+        let mut rest = &self.0[..];
+        let space = |part: &[u8]| std::str::from_utf8(part).is_ok_and(|one| one.chars().all(is_space));
+        while let Some(size) = rest.first().map(|first| size_of_letter(*first)).filter(|size| space(&rest[..*size])) {
+            rest = &rest[size..];
+        }
+        while let Some(at) = rest.iter().rposition(|byte| byte & 0xc0 != 0x80).filter(|at| space(&rest[*at..])) {
+            rest = &rest[..at];
+        }
+        if rest.len() == self.0.len() { self.clone() } else { Text(rest.into()) }
+    }
+    /// Only for bytes that were put together out of parts of texts, cut between letters
+    pub(super) fn whole(bytes: Vec<u8>) -> Text {
+        Text(bytes.into())
+    }
+    /// `text.slice(1)`
+    pub fn without_first(&self) -> Text {
+        let size = self.0.first().map_or(0, |first| size_of_letter(*first));
+        if size < 4 {
+            return Text(self.0[size..].into());
+        }
+        let units = String::from_utf8_lossy(&self.0).into_owned();
+        let units: Vec<u8> = units.encode_utf16().skip(1).flat_map(u16::to_le_bytes).collect();
+        Text::utf16(&units)
     }
     pub fn lower(&self) -> Text {
         let mut out = Vec::with_capacity(self.0.len());

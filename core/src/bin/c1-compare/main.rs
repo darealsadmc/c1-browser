@@ -37,6 +37,7 @@ mod puts;
 mod records;
 mod same_code;
 mod searches;
+mod sessions;
 mod settled;
 mod states;
 mod taint;
@@ -724,11 +725,12 @@ fn main() -> ExitCode {
         "trial" => trial::told_all,
         "made-up" => made_up::told_all,
         "records" => records::told,
+        "sessions" => sessions::told,
         _ => {
             eprintln!(
                 "c1-compare formulas|flow|frames|in-source|loops|view|put|around|before|calls|\
                  same-handlers|cutting|keys|states|lift|in-text|one-name|regexp|algorithms|pops|\
-                 lines|functions|same-code|settled|taint|scopes|trees|trial|made-up|number-texts|records FILE"
+                 lines|functions|same-code|settled|taint|scopes|trees|trial|made-up|number-texts|records|sessions FILE"
             );
             return ExitCode::FAILURE;
         }
